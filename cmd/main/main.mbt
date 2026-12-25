@@ -1,14 +1,15 @@
 ///|
 /// End-to-end runnable CLI demo showcasing:
 /// 1. Parsing a rich Org-mode document into a hierarchical AST
-/// 2. Extracting TOC outline and tag-inherited Agenda items
+/// 2. Extracting TOC outline and tag-inherited Agenda items (including FILETAGS)
 /// 3. Rendering to GitHub Flavored Markdown and XSS-safe HTML
-/// 4. Verifying canonical Org round-trip serialization
+/// 4. Enforcing canonical Org round-trip serialization with non-zero exit on mismatch
 fn main {
   let sample_org =
     #|#+TITLE: Q1 Engineering Roadmap
     #|#+AUTHOR: Nian-PM
     #|#+DATE: 2026-12-25
+    #|#+FILETAGS: :engineering:
     #|
     #|Welcome to the *MoonBit* Org-mode demo — visit [[https://moonbitlang.com][MoonBit]].
     #|
@@ -51,21 +52,27 @@ fn main {
     println("  L\{entry.level} [\{status}] \{entry.title}")
   }
 
-  println("\n--- [2] Agenda Items (with tag inheritance) ---")
+  println(
+    "\n--- [2] Agenda Items (with FILETAGS + heading tag inheritance) ---",
+  )
   let agenda = @orgmode.extract_agenda(doc)
   for item in agenda {
     let status = item.todo.unwrap_or("NOTE")
     println("  [\{status}] \{item.title} (tags=\{item.tags.length()})")
   }
-  let moonbit_items = @orgmode.filter_by_tag(agenda, "moonbit")
-  println(
-    "  Tasks carrying :moonbit: (including inherited): \{moonbit_items.length()}",
-  )
+  let eng_items = @orgmode.filter_by_tag(agenda, "engineering")
+  println("  Tasks inheriting :engineering:: \{eng_items.length()}")
 
   println("\n--- [3] Rendered Markdown Preview ---")
   println(@orgmode.render_markdown(doc))
 
-  println("--- [4] Round-Trip AST Verification ---")
+  println("--- [4] Rendered HTML Preview ---")
+  println(@orgmode.render_html(doc))
+
+  println("--- [5] Round-Trip AST Verification ---")
   let round_tripped = @orgmode.parse(@orgmode.format_org(doc))
-  println("  parse(format_org(doc)) == doc -> \{round_tripped == doc}")
+  if round_tripped != doc {
+    abort("Round-trip AST mismatch!")
+  }
+  println("  parse(format_org(doc)) == doc -> true")
 }

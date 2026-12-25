@@ -24,11 +24,17 @@ jobs:
       - name: Check
         run: moon check
 
-      - name: Build
-        run: moon build
+      - name: Build (wasm, js, native)
+        run: |
+          moon build --target wasm
+          moon build --target js
+          moon build --target native
 
-      - name: Test
-        run: moon test
+      - name: Test (wasm, js, native)
+        run: |
+          moon test --target wasm
+          moon test --target js
+          moon test --target native
 
       - name: Run CLI example
         run: moon run cmd/main
