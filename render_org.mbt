@@ -1,4 +1,16 @@
 ///|
+fn escape_org_link_target(target : String) -> String {
+  let sb = StringBuilder()
+  for c in target {
+    if c == ']' || c == '\\' {
+      sb.write_char('\\')
+    }
+    sb.write_char(c)
+  }
+  sb.to_string()
+}
+
+///|
 fn render_inlines_org(nodes : Array[Inline]) -> String {
   let sb = StringBuilder()
   for node in nodes {
@@ -36,7 +48,7 @@ fn render_inlines_org(nodes : Array[Inline]) -> String {
       }
       Link(target~, description~) => {
         sb.write_string("[[")
-        sb.write_string(target)
+        sb.write_string(escape_org_link_target(target))
         match description {
           Some(d) => {
             sb.write_string("][")
@@ -89,15 +101,11 @@ fn render_blocks_org(blocks : Array[Block], sb : StringBuilder) -> Unit {
         render_blocks_org(inner, sb)
         sb.write_string("#+END_QUOTE\n\n")
       }
-      List(ordered~, items~) => {
-        for idx = 0; idx < items.length(); idx = idx + 1 {
-          let item = items[idx]
-          if ordered {
-            sb.write_string((idx + 1).to_string())
-            sb.write_string(". ")
-          } else {
-            sb.write_string("- ")
-          }
+      List(ordered=_, items~) => {
+        for item in items {
+          // Preserve original bullet (`-`, `+`, `1.`, `3)`, etc.) for lossless round-trip
+          sb.write_string(item.bullet)
+          sb.write_char(' ')
           match item.checkbox {
             Some(Checked) => sb.write_string("[X] ")
             Some(Unchecked) => sb.write_string("[ ] ")
@@ -110,6 +118,12 @@ fn render_blocks_org(blocks : Array[Block], sb : StringBuilder) -> Unit {
         sb.write_char('\n')
       }
       Table(rows) => {
+        let mut max_cols = 1
+        for r in rows {
+          if r is Cells(cells) && cells.length() > max_cols {
+            max_cols = cells.length()
+          }
+        }
         for r in rows {
           match r {
             Cells(cells) => {
@@ -121,7 +135,16 @@ fn render_blocks_org(blocks : Array[Block], sb : StringBuilder) -> Unit {
               }
               sb.write_char('\n')
             }
-            Separator => sb.write_string("|---|\n")
+            Separator => {
+              sb.write_char('|')
+              for col = 0; col < max_cols; col = col + 1 {
+                if col > 0 {
+                  sb.write_char('+')
+                }
+                sb.write_string("---")
+              }
+              sb.write_string("|\n")
+            }
           }
         }
         sb.write_char('\n')

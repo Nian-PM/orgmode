@@ -1,9 +1,94 @@
 ///|
+/// Escapes angle brackets in Markdown text to prevent unintended raw HTML injection.
+fn escape_md_text(s : String) -> String {
+  let sb = StringBuilder()
+  for c in s {
+    match c {
+      '<' => sb.write_string("&lt;")
+      '>' => sb.write_string("&gt;")
+      _ => sb.write_char(c)
+    }
+  }
+  sb.to_string()
+}
+
+///|
+/// Escapes `|` inside Markdown table cells so cell content never splits columns.
+fn escape_md_table_cell(s : String) -> String {
+  let sb = StringBuilder()
+  for c in s {
+    if c == '|' {
+      sb.write_string("\\|")
+    } else {
+      sb.write_char(c)
+    }
+  }
+  sb.to_string()
+}
+
+///|
+/// Computes a Markdown backtick fence longer than any consecutive backtick run in `content`.
+fn compute_code_fence(content : String, min_len : Int32) -> String {
+  let mut max_run = 0
+  let mut cur = 0
+  for c in content {
+    if c == '`' {
+      cur = cur + 1
+      if cur > max_run {
+        max_run = cur
+      }
+    } else {
+      cur = 0
+    }
+  }
+  let len = if max_run + 1 > min_len { max_run + 1 } else { min_len }
+  let sb = StringBuilder()
+  for _i = 0; _i < len; _i = _i + 1 {
+    sb.write_char('`')
+  }
+  sb.to_string()
+}
+
+///|
+/// Formats inline code safely even when `code` itself contains backticks.
+fn format_md_inline_code(code : String) -> String {
+  let fence = compute_code_fence(code, 1)
+  let needs_pad = fence.length() > 1 ||
+    code.has_prefix("`") ||
+    code.has_suffix("`")
+  if needs_pad {
+    fence + " " + code + " " + fence
+  } else {
+    fence + code + fence
+  }
+}
+
+///|
+fn is_valid_autolink_url(target : String) -> Bool {
+  if !is_safe_url(target) {
+    return false
+  }
+  let upper = to_upper_ascii(target)
+  let has_scheme = upper.has_prefix("HTTP://") ||
+    upper.has_prefix("HTTPS://") ||
+    upper.has_prefix("MAILTO:")
+  if !has_scheme {
+    return false
+  }
+  for c in target {
+    if is_hspace(c) || c == '<' || c == '>' || c == '\n' || c == '\r' {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn render_inlines_md(nodes : Array[Inline]) -> String {
   let sb = StringBuilder()
   for node in nodes {
     match node {
-      Text(s) => sb.write_string(s)
+      Text(s) => sb.write_string(escape_md_text(s))
       Bold(xs) => {
         sb.write_string("**")
         sb.write_string(render_inlines_md(xs))
@@ -24,26 +109,36 @@ fn render_inlines_md(nodes : Array[Inline]) -> String {
         sb.write_string(render_inlines_md(xs))
         sb.write_string("~~")
       }
-      Code(s) | Verbatim(s) => {
-        sb.write_char('`')
-        sb.write_string(s)
-        sb.write_char('`')
-      }
-      Link(target~, description~) =>
+      Code(s) | Verbatim(s) => sb.write_string(format_md_inline_code(s))
+      Link(target~, description~) => {
+        let clean_target = trim_str(target)
         match description {
-          Some(d) => {
-            sb.write_char('[')
-            sb.write_string(d)
-            sb.write_string("](")
-            sb.write_string(target)
-            sb.write_char(')')
-          }
-          None => {
-            sb.write_char('<')
-            sb.write_string(target)
-            sb.write_char('>')
-          }
+          Some(d) =>
+            if is_safe_url(clean_target) {
+              sb.write_char('[')
+              sb.write_string(escape_md_text(d))
+              sb.write_string("](")
+              sb.write_string(clean_target)
+              sb.write_char(')')
+            } else {
+              sb.write_string(escape_md_text(d))
+            }
+          None =>
+            if is_valid_autolink_url(clean_target) {
+              sb.write_char('<')
+              sb.write_string(clean_target)
+              sb.write_char('>')
+            } else if is_safe_url(clean_target) {
+              sb.write_char('[')
+              sb.write_string(escape_md_text(clean_target))
+              sb.write_string("](")
+              sb.write_string(clean_target)
+              sb.write_char(')')
+            } else {
+              sb.write_string(escape_md_text(clean_target))
+            }
         }
+      }
       InlineTimestamp(ts) => {
         sb.write_char('`')
         sb.write_string(format_timestamp(ts))
@@ -60,50 +155,43 @@ fn render_inlines_md(nodes : Array[Inline]) -> String {
 }
 
 ///|
+/// Renders an Org table to valid GFM table syntax: normalizes all rows to the
+/// maximum column count and emits exactly one GFM header delimiter row.
 fn render_table_md(rows : Array[TableRow]) -> String {
-  let sb = StringBuilder()
-  let mut has_sep = false
+  let data_rows : Array[Array[String]] = []
+  let mut max_cols = 0
   for r in rows {
-    if r is Separator {
-      has_sep = true
-      break
+    if r is Cells(cells) {
+      data_rows.push(cells)
+      if cells.length() > max_cols {
+        max_cols = cells.length()
+      }
     }
   }
-  let mut first_data_emitted = false
-  for r in rows {
-    match r {
-      Cells(cells) => {
-        sb.write_char('|')
-        for c in cells {
-          sb.write_char(' ')
-          sb.write_string(render_inlines_md(parse_inlines(c)))
-          sb.write_string(" |")
-        }
-        sb.write_char('\n')
-        if !first_data_emitted && !has_sep {
-          sb.write_char('|')
-          for _i = 0; _i < cells.length(); _i = _i + 1 {
-            sb.write_string(" --- |")
-          }
-          sb.write_char('\n')
-        }
-        first_data_emitted = true
+  if data_rows.length() == 0 || max_cols == 0 {
+    return ""
+  }
+  let sb = StringBuilder()
+  for row_idx = 0; row_idx < data_rows.length(); row_idx = row_idx + 1 {
+    let cells = data_rows[row_idx]
+    sb.write_char('|')
+    for col = 0; col < max_cols; col = col + 1 {
+      let cell_text = if col < cells.length() {
+        escape_md_table_cell(render_inlines_md(parse_inlines(cells[col])))
+      } else {
+        ""
       }
-      Separator => {
-        // Infer column count from first Cells row
-        let mut cols = 1
-        for row2 in rows {
-          if row2 is Cells(cs) {
-            cols = cs.length()
-            break
-          }
-        }
-        sb.write_char('|')
-        for _i = 0; _i < cols; _i = _i + 1 {
-          sb.write_string(" --- |")
-        }
-        sb.write_char('\n')
+      sb.write_char(' ')
+      sb.write_string(cell_text)
+      sb.write_string(" |")
+    }
+    sb.write_char('\n')
+    if row_idx == 0 {
+      sb.write_char('|')
+      for _col = 0; _col < max_cols; _col = _col + 1 {
+        sb.write_string(" --- |")
       }
+      sb.write_char('\n')
     }
   }
   sb.to_string()
@@ -118,16 +206,23 @@ fn render_blocks_md(blocks : Array[Block], sb : StringBuilder) -> Unit {
         sb.write_string("\n\n")
       }
       SrcBlock(language~, code~, ..) => {
-        sb.write_string("```")
+        let fence = compute_code_fence(code, 3)
+        sb.write_string(fence)
         sb.write_string(language)
         sb.write_char('\n')
         sb.write_string(code)
-        sb.write_string("\n```\n\n")
+        sb.write_char('\n')
+        sb.write_string(fence)
+        sb.write_string("\n\n")
       }
       ExampleBlock(text) => {
-        sb.write_string("```\n")
+        let fence = compute_code_fence(text, 3)
+        sb.write_string(fence)
+        sb.write_char('\n')
         sb.write_string(text)
-        sb.write_string("\n```\n\n")
+        sb.write_char('\n')
+        sb.write_string(fence)
+        sb.write_string("\n\n")
       }
       QuoteBlock(inner) => {
         let inner_sb = StringBuilder()
@@ -211,7 +306,7 @@ pub fn render_markdown(doc : OrgDocument) -> String {
   match doc.title {
     Some(t) => {
       sb.write_string("# ")
-      sb.write_string(t)
+      sb.write_string(escape_md_text(t))
       sb.write_string("\n\n")
       offset = 1
     }

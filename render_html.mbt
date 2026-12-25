@@ -15,6 +15,51 @@ fn escape_html(s : String) -> String {
 }
 
 ///|
+/// Validates that a link target URL uses a safe scheme (http, https, mailto, file)
+/// or is a safe relative path / fragment anchor. Rejects javascript:, vbscript:,
+/// data:, and obfuscated control-character/mixed-case scheme payloads.
+fn is_safe_url(raw : String) -> Bool {
+  // Strip ASCII whitespace and control characters to defeat obfuscation like "java\tscript:"
+  let cleaned = StringBuilder()
+  for c in raw {
+    let code = c.to_int()
+    if code <= 0x20 || code == 0x7F {
+      continue
+    }
+    cleaned.write_char(to_upper_char(c))
+  }
+  let norm = cleaned.to_string()
+  if norm.length() == 0 {
+    return false
+  }
+  let cs = chars_of(norm)
+  // Relative fragments and paths without an explicit scheme before `/`, `?`, `#`
+  if cs[0] == '#' || cs[0] == '/' || cs[0] == '.' {
+    // Reject protocol-relative `//...`? Safe in http(s) contexts, allow single or relative path
+    return true
+  }
+  let mut colon = -1
+  for i = 0; i < cs.length(); i = i + 1 {
+    let c = cs[i]
+    if c == ':' {
+      colon = i
+      break
+    }
+    if c == '/' || c == '?' || c == '#' {
+      return true
+    }
+  }
+  if colon < 0 {
+    return true
+  }
+  let scheme = slice_str(cs, 0, colon)
+  scheme == "HTTP" ||
+  scheme == "HTTPS" ||
+  scheme == "MAILTO" ||
+  scheme == "FILE"
+}
+
+///|
 fn render_inlines_html(nodes : Array[Inline]) -> String {
   let sb = StringBuilder()
   for node in nodes {
@@ -46,14 +91,21 @@ fn render_inlines_html(nodes : Array[Inline]) -> String {
         sb.write_string("</code>")
       }
       Link(target~, description~) => {
-        sb.write_string("<a href=\"")
-        sb.write_string(escape_html(target))
-        sb.write_string("\">")
-        match description {
-          Some(d) => sb.write_string(escape_html(d))
-          None => sb.write_string(escape_html(target))
+        let label = match description {
+          Some(d) => d
+          None => target
         }
-        sb.write_string("</a>")
+        if is_safe_url(target) {
+          sb.write_string("<a href=\"")
+          sb.write_string(escape_html(trim_str(target)))
+          sb.write_string("\">")
+          sb.write_string(escape_html(label))
+          sb.write_string("</a>")
+        } else {
+          sb.write_string("<span class=\"org-unsafe-link\">")
+          sb.write_string(escape_html(label))
+          sb.write_string("</span>")
+        }
       }
       InlineTimestamp(ts) => {
         sb.write_string("<time class=\"org-timestamp\">")
@@ -219,7 +271,8 @@ fn render_heading_html(
 }
 
 ///|
-/// Renders an `OrgDocument` AST to semantic, XSS-escaped HTML.
+/// Renders an `OrgDocument` AST to semantic, XSS-safe HTML.
+/// All text nodes are HTML-escaped and link targets are validated against a safe URL allowlist.
 pub fn render_html(doc : OrgDocument) -> String {
   let sb = StringBuilder()
   sb.write_string("<article class=\"org-document\">\n")
