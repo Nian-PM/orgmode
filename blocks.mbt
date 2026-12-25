@@ -1,5 +1,37 @@
 ///|
-/// Parses an Org keyword line `#+KEY: value` (excluding `#+BEGIN_` / `#+END_`).
+/// Tracks verbatim block state across document and quote scanners so
+/// `#+BEGIN_SRC` can only be closed by `#+END_SRC` and `#+BEGIN_EXAMPLE`
+/// can only be closed by `#+END_EXAMPLE`.
+priv enum VerbatimState {
+  Outside
+  InSrc
+  InExample
+}
+
+///|
+fn step_verbatim_state(state : VerbatimState, line : String) -> VerbatimState {
+  let tcs = chars_of(trim_str(line))
+  match state {
+    Outside =>
+      if match_directive(tcs, "#+BEGIN_SRC") {
+        InSrc
+      } else if match_directive(tcs, "#+BEGIN_EXAMPLE") {
+        InExample
+      } else {
+        Outside
+      }
+    InSrc => if match_end_directive(tcs, "#+END_SRC") { Outside } else { InSrc }
+    InExample =>
+      if match_end_directive(tcs, "#+END_EXAMPLE") {
+        Outside
+      } else {
+        InExample
+      }
+  }
+}
+
+///|
+/// Parses an Org keyword line `#+KEY: value` (excluding `#+BEGIN_*` / `#+END_*`).
 pub fn parse_keyword_line(line : String) -> (String, String)? {
   let trimmed = trim_str(line)
   let cs = chars_of(trimmed)
@@ -30,12 +62,13 @@ pub fn parse_keyword_line(line : String) -> (String, String)? {
 
 ///|
 /// Parses a `:PROPERTIES: ... :END:` drawer starting at `lines[start]`.
-/// Returns `(properties, next_line_index)` if a valid drawer is present.
+/// Returns `(properties, next_line_index)` only if every inner line is a valid
+/// `:KEY: value` entry (preventing silent data loss on malformed drawers).
 pub fn parse_property_drawer(
   lines : Array[String],
   start : Int32,
 ) -> (Array[(String, String)], Int32)? {
-  if start >= lines.length() {
+  if start < 0 || start >= lines.length() {
     return None
   }
   if to_upper_ascii(trim_str(lines[start])) != ":PROPERTIES:" {
@@ -49,20 +82,25 @@ pub fn parse_property_drawer(
       return Some((props, i + 1))
     }
     let cs = chars_of(trimmed)
-    if cs.length() >= 3 && cs[0] == ':' {
-      let mut second = -1
-      for j = 1; j < cs.length(); j = j + 1 {
-        if cs[j] == ':' {
-          second = j
-          break
-        }
+    if cs.length() < 3 || cs[0] != ':' {
+      return None
+    }
+    let mut second = -1
+    for j = 1; j < cs.length(); j = j + 1 {
+      if cs[j] == ':' {
+        second = j
+        break
       }
-      if second > 1 {
-        let key = slice_str(cs, 1, second)
-        let val = trim_str(slice_str(cs, second + 1, cs.length()))
-        props.push((key, val))
+      if is_hspace(cs[j]) {
+        return None
       }
     }
+    if second <= 1 {
+      return None
+    }
+    let key = slice_str(cs, 1, second)
+    let val = trim_str(slice_str(cs, second + 1, cs.length()))
+    props.push((key, val))
     i = i + 1
   }
   None
@@ -103,7 +141,6 @@ pub fn parse_list_item_line(line : String) -> (Bool, ListItem)? {
   if n < 2 {
     return None
   }
-  // Unordered list: `- ` or `+ `
   let (ordered, bullet, content_start) = if (cs[0] == '-' || cs[0] == '+') &&
     is_hspace(cs[1]) {
     (false, slice_str(cs, 0, 1), 2)
@@ -191,6 +228,32 @@ fn join_lines_with_nl(lines : Array[String]) -> String {
 }
 
 ///|
+/// Returns true if a trimmed line looks like a `*+ ...` heading prefix, so
+/// leading indentation in a raw paragraph line must be preserved for round-trip safety.
+fn starts_like_heading(trimmed : String) -> Bool {
+  let cs = chars_of(trimmed)
+  let mut k = 0
+  while k < cs.length() && cs[k] == '*' {
+    k = k + 1
+  }
+  k > 0 && k < cs.length() && is_hspace(cs[k])
+}
+
+///|
+/// Normalizes a paragraph line while preserving one leading space if trimming
+/// would turn an indented plain line (such as `  * item`) into a heading.
+fn normalize_paragraph_line(raw : String) -> String {
+  let trimmed = trim_str(raw)
+  let rcs = chars_of(raw)
+  let has_leading_space = rcs.length() > 0 && is_hspace(rcs[0])
+  if has_leading_space && starts_like_heading(trimmed) {
+    " " + trimmed
+  } else {
+    trimmed
+  }
+}
+
+///|
 /// Parses a sequence of non-heading section lines into structured `Block` AST nodes.
 pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
   let blocks : Array[Block] = []
@@ -204,8 +267,8 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       continue
     }
     let tcs = chars_of(trimmed)
-    // 1. Source block: #+BEGIN_SRC [lang] [args...]
-    if match_ci_at(tcs, 0, "#+BEGIN_SRC") {
+    // 1. Source block: exact `#+BEGIN_SRC` directive
+    if match_directive(tcs, "#+BEGIN_SRC") {
       let header = trim_str(slice_str(tcs, 11, tcs.length()))
       let toks = split_whitespace(header)
       let language = if toks.length() > 0 { toks[0] } else { "" }
@@ -223,7 +286,8 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       }
       let code_lines : Array[String] = []
       i = i + 1
-      while i < n && !match_ci_at(chars_of(trim_str(lines[i])), 0, "#+END_SRC") {
+      while i < n &&
+            !match_end_directive(chars_of(trim_str(lines[i])), "#+END_SRC") {
         code_lines.push(lines[i])
         i = i + 1
       }
@@ -235,12 +299,17 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       )
       continue
     }
-    // 2. Quote block: #+BEGIN_QUOTE
-    if match_ci_at(tcs, 0, "#+BEGIN_QUOTE") {
+    // 2. Quote block: exact `#+BEGIN_QUOTE`, respecting nested verbatim blocks
+    if match_directive(tcs, "#+BEGIN_QUOTE") {
       let inner_lines : Array[String] = []
+      let mut vstate = VerbatimState::Outside
       i = i + 1
-      while i < n &&
-            !match_ci_at(chars_of(trim_str(lines[i])), 0, "#+END_QUOTE") {
+      while i < n {
+        let cur_tcs = chars_of(trim_str(lines[i]))
+        if vstate is Outside && match_end_directive(cur_tcs, "#+END_QUOTE") {
+          break
+        }
+        vstate = step_verbatim_state(vstate, lines[i])
         inner_lines.push(lines[i])
         i = i + 1
       }
@@ -250,12 +319,12 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       blocks.push(QuoteBlock(parse_blocks(inner_lines)))
       continue
     }
-    // 3. Example block: #+BEGIN_EXAMPLE
-    if match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE") {
+    // 3. Example block: exact `#+BEGIN_EXAMPLE`
+    if match_directive(tcs, "#+BEGIN_EXAMPLE") {
       let ex_lines : Array[String] = []
       i = i + 1
       while i < n &&
-            !match_ci_at(chars_of(trim_str(lines[i])), 0, "#+END_EXAMPLE") {
+            !match_end_directive(chars_of(trim_str(lines[i])), "#+END_EXAMPLE") {
         ex_lines.push(lines[i])
         i = i + 1
       }
@@ -327,7 +396,7 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       continue
     }
     // 10. Paragraph (merge contiguous plain text lines)
-    let para_lines : Array[String] = [trimmed]
+    let para_lines : Array[String] = [normalize_paragraph_line(raw)]
     i = i + 1
     while i < n {
       let nxt = lines[i]
@@ -336,7 +405,9 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
         break
       }
       let ncs = chars_of(nxt_trim)
-      if match_ci_at(ncs, 0, "#+BEGIN_") ||
+      if match_directive(ncs, "#+BEGIN_SRC") ||
+        match_directive(ncs, "#+BEGIN_QUOTE") ||
+        match_directive(ncs, "#+BEGIN_EXAMPLE") ||
         parse_keyword_line(nxt) is Some(_) ||
         (ncs[0] == '#' && (ncs.length() == 1 || is_hspace(ncs[1]))) ||
         is_horizontal_rule(nxt) ||

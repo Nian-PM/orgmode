@@ -22,6 +22,42 @@ fn format_time_unit(u : TimeUnit) -> String {
 }
 
 ///|
+/// Returns the number of days in a Gregorian calendar month, accounting for leap years.
+fn days_in_month(year : Int32, month : Int32) -> Int32 {
+  match month {
+    1 | 3 | 5 | 7 | 8 | 10 | 12 => 31
+    4 | 6 | 9 | 11 => 30
+    2 => {
+      let is_leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+      if is_leap {
+        29
+      } else {
+        28
+      }
+    }
+    _ => 0
+  }
+}
+
+///|
+fn is_valid_day_name(tok : String) -> Bool {
+  let cs = chars_of(tok)
+  if cs.length() == 0 {
+    return false
+  }
+  for c in cs {
+    let ok = (c >= 'a' && c <= 'z') ||
+      (c >= 'A' && c <= 'Z') ||
+      c == '.' ||
+      c.to_int() > 127
+    if !ok {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn parse_repeater_token(tok : String) -> Repeater? {
   let cs = chars_of(tok)
   let n = cs.length()
@@ -50,14 +86,11 @@ fn parse_repeater_token(tok : String) -> Repeater? {
 fn parse_warning_token(tok : String) -> (Int32, TimeUnit)? {
   let cs = chars_of(tok)
   let n = cs.length()
-  if n < 3 || cs[0] != '-' {
+  // Only accept single-dash `-Nd` warnings so AST round-trips losslessly
+  if n < 3 || cs[0] != '-' || cs[1] == '-' {
     return None
   }
-  let idx = if n >= 4 && cs[1] == '-' { 2 } else { 1 }
-  if idx >= n - 1 {
-    return None
-  }
-  match (parse_uint_slice(cs, idx, n - 1), parse_time_unit(cs[n - 1])) {
+  match (parse_uint_slice(cs, 1, n - 1), parse_time_unit(cs[n - 1])) {
     (Some(v), Some(u)) if v > 0 => Some((v, u))
     _ => None
   }
@@ -78,6 +111,7 @@ fn is_hhmm(s : String) -> Bool {
 ///|
 /// Parses an Org timestamp such as `<2026-12-25 Fri 14:00-15:30 +1w -2d>`
 /// or an inactive timestamp `[2026-12-25 Fri]`.
+/// Strictly validates Gregorian calendar dates, HH:MM bounds, and rejects unknown tokens.
 pub fn parse_timestamp(input : String) -> Timestamp? {
   let s = trim_str(input)
   let cs = chars_of(s)
@@ -97,7 +131,7 @@ pub fn parse_timestamp(input : String) -> Timestamp? {
   if tokens.length() == 0 {
     return None
   }
-  // Parse YYYY-MM-DD
+  // Parse YYYY-MM-DD with real calendar validation
   let dcs = chars_of(tokens[0])
   if dcs.length() != 10 || dcs[4] != '-' || dcs[7] != '-' {
     return None
@@ -108,8 +142,10 @@ pub fn parse_timestamp(input : String) -> Timestamp? {
       parse_uint_slice(dcs, 5, 7),
       parse_uint_slice(dcs, 8, 10),
     ) {
-    (Some(y), Some(m), Some(d)) if m >= 1 && m <= 12 && d >= 1 && d <= 31 =>
-      (y, m, d)
+    (Some(y), Some(m), Some(d)) if m >= 1 &&
+      m <= 12 &&
+      d >= 1 &&
+      d <= days_in_month(y, m) => (y, m, d)
     _ => return None
   }
   let mut day_name : String? = None
@@ -121,19 +157,38 @@ pub fn parse_timestamp(input : String) -> Timestamp? {
     let tok = tokens[i]
     let tcs = chars_of(tok)
     if parse_repeater_token(tok) is Some(rep) {
+      if repeater is Some(_) {
+        return None
+      }
       repeater = Some(rep)
     } else if parse_warning_token(tok) is Some(warn) {
+      if warning is Some(_) {
+        return None
+      }
       warning = Some(warn)
     } else if tcs.length() == 11 &&
       tcs[5] == '-' &&
       is_hhmm(slice_str(tcs, 0, 5)) &&
       is_hhmm(slice_str(tcs, 6, 11)) {
+      if time_start is Some(_) {
+        return None
+      }
       time_start = Some(slice_str(tcs, 0, 5))
       time_end = Some(slice_str(tcs, 6, 11))
     } else if is_hhmm(tok) {
+      if time_start is Some(_) {
+        return None
+      }
       time_start = Some(tok)
-    } else if day_name is None {
+    } else if day_name is None &&
+      time_start is None &&
+      repeater is None &&
+      warning is None &&
+      is_valid_day_name(tok) {
       day_name = Some(tok)
+    } else {
+      // Reject malformed time (e.g., 25:99), overflowed repeaters, or extraneous tokens
+      return None
     }
   }
   Some(Timestamp::{

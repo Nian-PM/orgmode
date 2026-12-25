@@ -95,18 +95,25 @@ fn split_lines(s : String) -> Array[String] {
 }
 
 ///|
-/// Parses a non-negative integer from `cs[start..end]`, returning `None` on invalid input.
+/// Parses a non-negative Int32 from `cs[start..end]` with overflow protection.
+/// Returns `None` on empty slice, non-digits, or Int32 overflow (> 2147483647).
 fn parse_uint_slice(cs : Array[Char], start : Int32, end : Int32) -> Int32? {
   if start >= end || start < 0 || end > cs.length() {
     return None
   }
+  let max_div10 = 214748364
+  let max_mod10 = 7
   let mut acc = 0
   for i = start; i < end; i = i + 1 {
     let c = cs[i]
     if !is_digit(c) {
       return None
     }
-    acc = acc * 10 + (c.to_int() - '0'.to_int())
+    let digit = c.to_int() - '0'.to_int()
+    if acc > max_div10 || (acc == max_div10 && digit > max_mod10) {
+      return None
+    }
+    acc = acc * 10 + digit
   }
   Some(acc)
 }
@@ -115,7 +122,7 @@ fn parse_uint_slice(cs : Array[Char], start : Int32, end : Int32) -> Int32? {
 /// Checks whether `cs` starting at `pos` matches ASCII string `pat` case-insensitively.
 fn match_ci_at(cs : Array[Char], pos : Int32, pat : String) -> Bool {
   let pcs = chars_of(pat)
-  if pos + pcs.length() > cs.length() {
+  if pos < 0 || pos + pcs.length() > cs.length() {
     return false
   }
   for i = 0; i < pcs.length(); i = i + 1 {
@@ -124,6 +131,24 @@ fn match_ci_at(cs : Array[Char], pos : Int32, pat : String) -> Bool {
     }
   }
   true
+}
+
+///|
+/// Checks whether a trimmed line matches an exact block directive such as
+/// `#+BEGIN_SRC` (followed by end-of-line or horizontal whitespace).
+fn match_directive(trimmed_cs : Array[Char], directive : String) -> Bool {
+  let dlen = directive.length()
+  if !match_ci_at(trimmed_cs, 0, directive) {
+    return false
+  }
+  trimmed_cs.length() == dlen || is_hspace(trimmed_cs[dlen])
+}
+
+///|
+/// Checks whether a trimmed line is an exact closing directive (no trailing garbage).
+fn match_end_directive(trimmed_cs : Array[Char], directive : String) -> Bool {
+  trimmed_cs.length() == directive.length() &&
+  match_ci_at(trimmed_cs, 0, directive)
 }
 
 ///|

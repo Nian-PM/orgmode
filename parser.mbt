@@ -4,7 +4,6 @@ fn parse_todo_config(value : String) -> Array[String] {
   let out : Array[String] = []
   for tok in split_whitespace(value) {
     if tok != "|" && tok.length() > 0 {
-      // Strip optional fast-selection shortcut like `TODO(t)`
       let cs = chars_of(tok)
       let mut end = cs.length()
       for i = 0; i < cs.length(); i = i + 1 {
@@ -22,7 +21,6 @@ fn parse_todo_config(value : String) -> Array[String] {
 }
 
 ///|
-/// Internal flat section before assembling the nested heading hierarchy.
 priv struct FlatSection {
   header : HeadingHeader
   planning : Planning?
@@ -31,7 +29,6 @@ priv struct FlatSection {
 }
 
 ///|
-/// Inserts a flat section into the heading tree stack preserving Org nesting semantics.
 fn push_heading_into_tree(
   roots : Array[Heading],
   stack : Array[Heading],
@@ -49,7 +46,6 @@ fn push_heading_into_tree(
 }
 
 ///|
-/// Flushes any remaining open headings on the stack into `roots`.
 fn flush_heading_stack(roots : Array[Heading], stack : Array[Heading]) -> Unit {
   while stack.length() > 0 {
     let completed = stack.pop().unwrap()
@@ -63,35 +59,16 @@ fn flush_heading_stack(roots : Array[Heading], stack : Array[Heading]) -> Unit {
 
 ///|
 /// Parses a complete Emacs Org-mode document string into a hierarchical `OrgDocument` AST.
-///
-/// Supports:
-/// - Document metadata (`#+TITLE`, `#+AUTHOR`, `#+DATE`, custom `#+TODO` keywords)
-/// - Arbitrary-depth heading trees (skipping `*` lines inside verbatim/src blocks)
-/// - Planning lines (`SCHEDULED:`, `DEADLINE:`, `CLOSED:`) and `:PROPERTIES:` drawers
-/// - All Org block and inline elements
 pub fn parse(input : String) -> OrgDocument {
   let lines = split_lines(input)
   let n = lines.length()
-  // First pass: discover custom #+TODO keywords in preamble
+  // First pass: discover custom #+TODO keywords outside verbatim blocks
   let custom_todos : Array[String] = []
-  let mut in_verbatim_block = false
+  let mut vstate = VerbatimState::Outside
   for i = 0; i < n; i = i + 1 {
-    let trimmed = trim_str(lines[i])
-    let tcs = chars_of(trimmed)
-    if !in_verbatim_block &&
-      (
-        match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
-        match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")
-      ) {
-      in_verbatim_block = true
-      continue
-    }
-    if in_verbatim_block &&
-      (match_ci_at(tcs, 0, "#+END_SRC") || match_ci_at(tcs, 0, "#+END_EXAMPLE")) {
-      in_verbatim_block = false
-      continue
-    }
-    if in_verbatim_block {
+    let prev_state = vstate
+    vstate = step_verbatim_state(vstate, lines[i])
+    if !(prev_state is Outside) || !(vstate is Outside) {
       continue
     }
     if parse_keyword_line(lines[i]) is Some((k, v)) {
@@ -112,22 +89,12 @@ pub fn parse(input : String) -> OrgDocument {
   let sections : Array[(HeadingHeader, Array[String])] = []
   let mut cur_header : HeadingHeader? = None
   let mut cur_lines : Array[String] = []
-  in_verbatim_block = false
+  vstate = VerbatimState::Outside
   for i = 0; i < n; i = i + 1 {
     let line = lines[i]
-    let trimmed = trim_str(line)
-    let tcs = chars_of(trimmed)
-    if !in_verbatim_block &&
-      (
-        match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
-        match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")
-      ) {
-      in_verbatim_block = true
-    } else if in_verbatim_block &&
-      (match_ci_at(tcs, 0, "#+END_SRC") || match_ci_at(tcs, 0, "#+END_EXAMPLE")) {
-      in_verbatim_block = false
-    }
-    if !in_verbatim_block {
+    let prev_state = vstate
+    vstate = step_verbatim_state(vstate, line)
+    if prev_state is Outside && vstate is Outside {
       match parse_heading_line(line, todo_keywords~) {
         Some(hdr) => {
           match cur_header {
@@ -177,7 +144,6 @@ pub fn parse(input : String) -> OrgDocument {
   for sec in sections {
     let (hdr, sec_lines) = sec
     let mut idx = 0
-    // Skip leading blank lines only when looking for planning/drawer right after heading
     let mut planning : Planning? = None
     if idx < sec_lines.length() {
       match parse_planning_line(sec_lines[idx]) {

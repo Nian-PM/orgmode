@@ -54,7 +54,6 @@ fn find_emphasis_close(
   if start + 2 >= n {
     return None
   }
-  // Character immediately after opening marker cannot be whitespace
   if is_hspace(cs[start + 1]) {
     return None
   }
@@ -72,21 +71,53 @@ fn find_emphasis_close(
 }
 
 ///|
+/// Unescapes `\]` and `\\` inside Org link targets.
+fn unescape_link_target(raw : String) -> String {
+  let cs = chars_of(raw)
+  let sb = StringBuilder()
+  let mut i = 0
+  while i < cs.length() {
+    if cs[i] == '\\' &&
+      i + 1 < cs.length() &&
+      (cs[i + 1] == ']' || cs[i + 1] == '\\') {
+      sb.write_char(cs[i + 1])
+      i = i + 2
+    } else {
+      sb.write_char(cs[i])
+      i = i + 1
+    }
+  }
+  sb.to_string()
+}
+
+///|
 /// Attempts to parse an Org link `[[target][desc]]` or `[[target]]` at `pos`.
-/// Returns `(node, next_index)` on match.
+/// Supports escaped `\]` in target and avoids nested `[[` rescanning for O(n) worst-case.
 fn try_parse_link(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
   let n = cs.length()
   if pos + 4 >= n || cs[pos] != '[' || cs[pos + 1] != '[' {
     return None
   }
+  // Scan target; bail immediately on unescaped nested `[` or `]` without closing
   let mut i = pos + 2
-  while i < n && cs[i] != ']' {
+  while i < n {
+    if cs[i] == '\\' && i + 1 < n {
+      i = i + 2
+      continue
+    }
+    if cs[i] == '[' {
+      return None
+    }
+    if cs[i] == ']' {
+      break
+    }
     i = i + 1
   }
   if i + 1 >= n || cs[i] != ']' {
     return None
   }
-  let target = slice_str(cs, pos + 2, i)
+  let raw_target = slice_str(cs, pos + 2, i)
+  let target = unescape_link_target(raw_target)
   if target.length() == 0 {
     return None
   }
@@ -96,12 +127,15 @@ fn try_parse_link(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
   if cs[i + 1] == '[' {
     let desc_start = i + 2
     let mut j = desc_start
-    while j + 1 < n && !(cs[j] == ']' && cs[j + 1] == ']') {
+    while j + 1 < n {
+      if cs[j] == '[' {
+        return None
+      }
+      if cs[j] == ']' && cs[j + 1] == ']' {
+        let desc = slice_str(cs, desc_start, j)
+        return Some((Link(target~, description=Some(desc)), j + 2))
+      }
       j = j + 1
-    }
-    if j + 1 < n && cs[j] == ']' && cs[j + 1] == ']' {
-      let desc = slice_str(cs, desc_start, j)
-      return Some((Link(target~, description=Some(desc)), j + 2))
     }
   }
   None
@@ -119,7 +153,7 @@ fn try_parse_footnote_ref(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
     return None
   }
   let mut i = pos + 4
-  while i < n && cs[i] != ']' && !is_hspace(cs[i]) {
+  while i < n && cs[i] != ']' && cs[i] != '[' && !is_hspace(cs[i]) {
     i = i + 1
   }
   if i < n && cs[i] == ']' && i > pos + 4 {
@@ -130,11 +164,33 @@ fn try_parse_footnote_ref(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
 }
 
 ///|
+/// O(1) prefix check for `<YYYY-MM-DD` or `[YYYY-MM-DD` to prevent O(n^2) scans
+/// on pathological inputs like 100k consecutive `[` characters.
+fn has_timestamp_date_prefix(cs : Array[Char], pos : Int32) -> Bool {
+  if pos + 11 >= cs.length() {
+    return false
+  }
+  is_digit(cs[pos + 1]) &&
+  is_digit(cs[pos + 2]) &&
+  is_digit(cs[pos + 3]) &&
+  is_digit(cs[pos + 4]) &&
+  cs[pos + 5] == '-' &&
+  is_digit(cs[pos + 6]) &&
+  is_digit(cs[pos + 7]) &&
+  cs[pos + 8] == '-' &&
+  is_digit(cs[pos + 9]) &&
+  is_digit(cs[pos + 10])
+}
+
+///|
 /// Attempts to parse an inline active `<...>` or inactive `[...]` timestamp at `pos`.
 fn try_parse_inline_timestamp(
   cs : Array[Char],
   pos : Int32,
 ) -> (Inline, Int32)? {
+  if !has_timestamp_date_prefix(cs, pos) {
+    return None
+  }
   let n = cs.length()
   let open = cs[pos]
   let close = if open == '<' {
@@ -144,11 +200,13 @@ fn try_parse_inline_timestamp(
   } else {
     return None
   }
-  let mut i = pos + 1
-  while i < n && cs[i] != close {
+  // Org timestamps are bounded in length; cap scan to 64 chars
+  let limit = if pos + 64 < n { pos + 64 } else { n }
+  let mut i = pos + 11
+  while i < limit && cs[i] != close {
     i = i + 1
   }
-  if i >= n {
+  if i >= limit || cs[i] != close {
     return None
   }
   let candidate = slice_str(cs, pos, i + 1)
@@ -168,7 +226,6 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
   let mut i = 0
   while i < n {
     let c = cs[i]
-    // 1. Links [[target][desc]] or [[target]]
     if c == '[' && i + 1 < n && cs[i + 1] == '[' {
       match try_parse_link(cs, i) {
         Some((node, next_i)) => {
@@ -180,7 +237,6 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
         None => ()
       }
     }
-    // 2. Footnote references [fn:label]
     if c == '[' {
       match try_parse_footnote_ref(cs, i) {
         Some((node, next_i)) => {
@@ -192,7 +248,6 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
         None => ()
       }
     }
-    // 3. Inline timestamps <YYYY-MM-DD ...> or [YYYY-MM-DD ...]
     if c == '<' || c == '[' {
       match try_parse_inline_timestamp(cs, i) {
         Some((node, next_i)) => {
@@ -204,7 +259,6 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
         None => ()
       }
     }
-    // 4. Org emphasis markers (* / _ + ~ =)
     if is_emphasis_marker(c) {
       let pre_ok = i == 0 || is_pre_emphasis_boundary(cs[i - 1])
       if pre_ok {

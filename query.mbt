@@ -18,6 +18,36 @@ fn merge_inherited_tags(
 }
 
 ///|
+/// Extracts document-level tags declared via `#+FILETAGS: :work:urgent:` (or space-separated).
+fn extract_filetags(doc : OrgDocument) -> Array[String] {
+  let out : Array[String] = []
+  for pair in doc.keywords {
+    if pair.0 == "FILETAGS" {
+      for tok in split_whitespace(pair.1) {
+        let cs = chars_of(tok)
+        let mut i = 0
+        while i < cs.length() {
+          while i < cs.length() && cs[i] == ':' {
+            i = i + 1
+          }
+          let start = i
+          while i < cs.length() && cs[i] != ':' {
+            i = i + 1
+          }
+          if i > start {
+            let tag = slice_str(cs, start, i)
+            if !out.contains(tag) {
+              out.push(tag)
+            }
+          }
+        }
+      }
+    }
+  }
+  out
+}
+
+///|
 fn collect_agenda(
   headings : Array[Heading],
   parent_path : Array[String],
@@ -51,13 +81,14 @@ fn collect_agenda(
 
 ///|
 /// Extracts all agenda items (headings with a TODO keyword or planning timestamps)
-/// in document order. Supports Org-mode tag inheritance by default.
+/// in document order. Supports Org-mode tag inheritance (including `#+FILETAGS:`) by default.
 pub fn extract_agenda(
   doc : OrgDocument,
   inherit_tags~ : Bool = true,
 ) -> Array[AgendaItem] {
   let out : Array[AgendaItem] = []
-  collect_agenda(doc.headings, [], [], inherit_tags, out)
+  let file_tags = if inherit_tags { extract_filetags(doc) } else { [] }
+  collect_agenda(doc.headings, [], file_tags, inherit_tags, out)
   out
 }
 
