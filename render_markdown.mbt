@@ -64,6 +64,44 @@ fn format_md_inline_code(code : String) -> String {
 }
 
 ///|
+/// Encodes Markdown link destination characters so `)` or `<` can never break out of `[label](dest)`.
+fn encode_md_link_dest(dest : String) -> String {
+  let sb = StringBuilder()
+  for c in dest {
+    match c {
+      '(' => sb.write_string("%28")
+      ')' => sb.write_string("%29")
+      '<' => sb.write_string("%3C")
+      '>' => sb.write_string("%3E")
+      ' ' => sb.write_string("%20")
+      '\\' => sb.write_string("%5C")
+      '"' => sb.write_string("%22")
+      '\t' => sb.write_string("%09")
+      '\n' => sb.write_string("%0A")
+      '\r' => sb.write_string("%0D")
+      _ => sb.write_char(c)
+    }
+  }
+  sb.to_string()
+}
+
+///|
+/// Escapes Markdown link label characters (`[`, `]`, `<`, `>`).
+fn escape_md_link_label(label : String) -> String {
+  let sb = StringBuilder()
+  for c in label {
+    match c {
+      '<' => sb.write_string("&lt;")
+      '>' => sb.write_string("&gt;")
+      '[' => sb.write_string("\\[")
+      ']' => sb.write_string("\\]")
+      _ => sb.write_char(c)
+    }
+  }
+  sb.to_string()
+}
+
+///|
 fn is_valid_autolink_url(target : String) -> Bool {
   if !is_safe_url(target) {
     return false
@@ -76,7 +114,14 @@ fn is_valid_autolink_url(target : String) -> Bool {
     return false
   }
   for c in target {
-    if is_hspace(c) || c == '<' || c == '>' || c == '\n' || c == '\r' {
+    if is_hspace(c) ||
+      c == '<' ||
+      c == '>' ||
+      c == '(' ||
+      c == ')' ||
+      c == '"' ||
+      c == '\n' ||
+      c == '\r' {
       return false
     }
   }
@@ -112,13 +157,14 @@ fn render_inlines_md(nodes : Array[Inline]) -> String {
       Code(s) | Verbatim(s) => sb.write_string(format_md_inline_code(s))
       Link(target~, description~) => {
         let clean_target = trim_str(target)
+        let encoded_target = encode_md_link_dest(clean_target)
         match description {
           Some(d) =>
             if is_safe_url(clean_target) {
               sb.write_char('[')
-              sb.write_string(escape_md_text(d))
+              sb.write_string(escape_md_link_label(d))
               sb.write_string("](")
-              sb.write_string(clean_target)
+              sb.write_string(encoded_target)
               sb.write_char(')')
             } else {
               sb.write_string(escape_md_text(d))
@@ -130,9 +176,9 @@ fn render_inlines_md(nodes : Array[Inline]) -> String {
               sb.write_char('>')
             } else if is_safe_url(clean_target) {
               sb.write_char('[')
-              sb.write_string(escape_md_text(clean_target))
+              sb.write_string(escape_md_link_label(clean_target))
               sb.write_string("](")
-              sb.write_string(clean_target)
+              sb.write_string(encoded_target)
               sb.write_char(')')
             } else {
               sb.write_string(escape_md_text(clean_target))
@@ -155,8 +201,9 @@ fn render_inlines_md(nodes : Array[Inline]) -> String {
 }
 
 ///|
-/// Renders an Org table to valid GFM table syntax: normalizes all rows to the
-/// maximum column count and emits exactly one GFM header delimiter row.
+/// Renders an Org table to valid GFM table syntax: pads only the header and
+/// delimiter rows to `max_cols` so body rows never cause quadratic memory blowup
+/// on ragged tables (GFM automatically pads shorter body rows).
 fn render_table_md(rows : Array[TableRow]) -> String {
   let data_rows : Array[Array[String]] = []
   let mut max_cols = 0
@@ -174,8 +221,9 @@ fn render_table_md(rows : Array[TableRow]) -> String {
   let sb = StringBuilder()
   for row_idx = 0; row_idx < data_rows.length(); row_idx = row_idx + 1 {
     let cells = data_rows[row_idx]
+    let col_count = if row_idx == 0 { max_cols } else { cells.length() }
     sb.write_char('|')
-    for col = 0; col < max_cols; col = col + 1 {
+    for col = 0; col < col_count; col = col + 1 {
       let cell_text = if col < cells.length() {
         escape_md_table_cell(render_inlines_md(parse_inlines(cells[col])))
       } else {

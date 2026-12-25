@@ -2,7 +2,7 @@
 fn escape_org_link_target(target : String) -> String {
   let sb = StringBuilder()
   for c in target {
-    if c == ']' || c == '\\' {
+    if c == '[' || c == ']' || c == '\\' {
       sb.write_char('\\')
     }
     sb.write_char(c)

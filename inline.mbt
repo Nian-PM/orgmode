@@ -44,12 +44,31 @@ fn push_text(nodes : Array[Inline], buf : StringBuilder) -> Unit {
 }
 
 ///|
-/// Finds matching closing emphasis marker according to Org syntax rules.
+fn emphasis_marker_index(c : Char) -> Int32 {
+  match c {
+    '*' => 0
+    '/' => 1
+    '_' => 2
+    '+' => 3
+    '~' => 4
+    '=' => 5
+    _ => -1
+  }
+}
+
+///|
+/// Finds matching closing emphasis marker according to Org syntax rules,
+/// using `exhausted` to guarantee O(n) worst-case complexity on inputs like `*a *a *a ...`.
 fn find_emphasis_close(
   cs : Array[Char],
   start : Int32,
   marker : Char,
+  exhausted : Array[Bool],
 ) -> Int32? {
+  let idx = emphasis_marker_index(marker)
+  if idx >= 0 && exhausted[idx] {
+    return None
+  }
   let n = cs.length()
   if start + 2 >= n {
     return None
@@ -67,11 +86,14 @@ fn find_emphasis_close(
     }
     i = i + 1
   }
+  if idx >= 0 {
+    exhausted[idx] = true
+  }
   None
 }
 
 ///|
-/// Unescapes `\]` and `\\` inside Org link targets.
+/// Unescapes `\[`, `\]`, and `\\` inside Org link targets.
 fn unescape_link_target(raw : String) -> String {
   let cs = chars_of(raw)
   let sb = StringBuilder()
@@ -79,7 +101,7 @@ fn unescape_link_target(raw : String) -> String {
   while i < cs.length() {
     if cs[i] == '\\' &&
       i + 1 < cs.length() &&
-      (cs[i + 1] == ']' || cs[i + 1] == '\\') {
+      (cs[i + 1] == '[' || cs[i + 1] == ']' || cs[i + 1] == '\\') {
       sb.write_char(cs[i + 1])
       i = i + 2
     } else {
@@ -223,6 +245,7 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
   let n = cs.length()
   let nodes : Array[Inline] = []
   let buf = StringBuilder()
+  let exhausted : Array[Bool] = Array::make(6, false)
   let mut i = 0
   while i < n {
     let c = cs[i]
@@ -262,7 +285,7 @@ pub fn parse_inlines(input : String) -> Array[Inline] {
     if is_emphasis_marker(c) {
       let pre_ok = i == 0 || is_pre_emphasis_boundary(cs[i - 1])
       if pre_ok {
-        match find_emphasis_close(cs, i, c) {
+        match find_emphasis_close(cs, i, c, exhausted) {
           Some(end_i) => {
             let inner = slice_str(cs, i + 1, end_i)
             push_text(nodes, buf)

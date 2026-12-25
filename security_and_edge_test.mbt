@@ -157,3 +157,43 @@ test "round-trip AST fidelity for plus/paren bullets, indented star paragraphs, 
   assert_eq(indented_doc.headings.length(), 0)
   assert_eq(indented_doc.preamble.length(), 1)
 }
+
+///|
+test "Markdown link destination encoding blocks paren breakout and HTML injection" {
+  let src = "[[https://example.org/)<img src=x onerror=alert(1)>][Click [now]]]"
+  let md = @orgmode.render_markdown(@orgmode.parse(src))
+  assert_true(!md.contains("<img src=x"))
+  assert_true(
+    md.contains(
+      "[Click \\[now\\]](https://example.org/%29%3Cimg%20src=x%20onerror=alert%281%29%3E)",
+    ),
+  )
+}
+
+///|
+test "linear-time emphasis scanning on repeated unclosed markers and escaped left bracket round-trip" {
+  let sb = StringBuilder()
+  for _i = 0; _i < 20000; _i = _i + 1 {
+    sb.write_string("*a ")
+  }
+  let raw = sb.to_string()
+  let parsed = @orgmode.parse_inlines(raw)
+  assert_eq(parsed, [@orgmode.Inline::Text(raw)])
+  // Escaped `[` and `]` round-trip cleanly
+  let link_src = "See [[file:a\\[b\\]c.txt][brackets]].\n"
+  let d1 = @orgmode.parse(link_src)
+  let d2 = @orgmode.parse(@orgmode.format_org(d1))
+  assert_eq(d2, d1)
+}
+
+///|
+test "ragged GFM table pads header only without quadratic body row blowup" {
+  let src =
+    #|| H1 | H2 | H3 |
+    #||----+----+----|
+    #|| only_one |
+  let md = @orgmode.render_markdown(@orgmode.parse(src))
+  assert_true(
+    md.contains("| H1 | H2 | H3 |\n| --- | --- | --- |\n| only_one |\n"),
+  )
+}
