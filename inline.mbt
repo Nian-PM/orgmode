@@ -45,7 +45,11 @@ fn push_text(nodes : Array[Inline], buf : StringBuilder) -> Unit {
 
 ///|
 /// Finds matching closing emphasis marker according to Org syntax rules.
-fn find_emphasis_close(cs : Array[Char], start : Int, marker : Char) -> Int? {
+fn find_emphasis_close(
+  cs : Array[Char],
+  start : Int32,
+  marker : Char,
+) -> Int32? {
   let n = cs.length()
   if start + 2 >= n {
     return None
@@ -70,7 +74,7 @@ fn find_emphasis_close(cs : Array[Char], start : Int, marker : Char) -> Int? {
 ///|
 /// Attempts to parse an Org link `[[target][desc]]` or `[[target]]` at `pos`.
 /// Returns `(node, next_index)` on match.
-fn try_parse_link(cs : Array[Char], pos : Int) -> (Inline, Int)? {
+fn try_parse_link(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
   let n = cs.length()
   if pos + 4 >= n || cs[pos] != '[' || cs[pos + 1] != '[' {
     return None
@@ -105,7 +109,7 @@ fn try_parse_link(cs : Array[Char], pos : Int) -> (Inline, Int)? {
 
 ///|
 /// Attempts to parse a footnote reference `[fn:label]` at `pos`.
-fn try_parse_footnote_ref(cs : Array[Char], pos : Int) -> (Inline, Int)? {
+fn try_parse_footnote_ref(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
   let n = cs.length()
   if pos + 5 >= n ||
     cs[pos] != '[' ||
@@ -127,7 +131,10 @@ fn try_parse_footnote_ref(cs : Array[Char], pos : Int) -> (Inline, Int)? {
 
 ///|
 /// Attempts to parse an inline active `<...>` or inactive `[...]` timestamp at `pos`.
-fn try_parse_inline_timestamp(cs : Array[Char], pos : Int) -> (Inline, Int)? {
+fn try_parse_inline_timestamp(
+  cs : Array[Char],
+  pos : Int32,
+) -> (Inline, Int32)? {
   let n = cs.length()
   let open = cs[pos]
   let close = if open == '<' {

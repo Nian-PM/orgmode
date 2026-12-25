@@ -41,7 +41,7 @@ pub(all) enum TimeUnit {
 #derive(Eq, Debug)
 pub(all) struct Repeater {
   kind : RepeaterKind
-  value : Int
+  value : Int32
   unit : TimeUnit
 }
 
@@ -50,14 +50,14 @@ pub(all) struct Repeater {
 #derive(Eq, Debug)
 pub(all) struct Timestamp {
   active : Bool
-  year : Int
-  month : Int
-  day : Int
+  year : Int32
+  month : Int32
+  day : Int32
   day_name : String?
   time_start : String?
   time_end : String?
   repeater : Repeater?
-  warning : (Int, TimeUnit)?
+  warning : (Int32, TimeUnit)?
 }
 
 ///|
@@ -123,7 +123,7 @@ pub(all) enum Block {
 /// planning line, property drawer, body blocks, and nested child headings.
 #derive(Eq, Debug)
 pub(all) struct Heading {
-  level : Int
+  level : Int32
   todo : String?
   priority : Priority?
   title : Array[Inline]
@@ -151,7 +151,7 @@ pub(all) struct OrgDocument {
 /// Flattened agenda task view returned by query helpers.
 #derive(Eq, Debug)
 pub(all) struct AgendaItem {
-  level : Int
+  level : Int32
   todo : String?
   priority : Priority?
   title : String
@@ -164,7 +164,7 @@ pub(all) struct AgendaItem {
 /// Table-of-contents outline entry.
 #derive(Eq, Debug)
 pub(all) struct TocEntry {
-  level : Int
+  level : Int32
   title : String
   todo : String?
   tags : Array[String]

@@ -19,5 +19,7 @@ test "ast core constructors and equality" {
   assert_eq(ts.month, 12)
   assert_eq(ts.day, 25)
   assert_eq(@orgmode.Priority::A, @orgmode.Priority::A)
-  assert_true(@orgmode.CheckboxState::Checked != @orgmode.CheckboxState::Unchecked)
+  assert_true(
+    @orgmode.CheckboxState::Checked != @orgmode.CheckboxState::Unchecked,
+  )
 }

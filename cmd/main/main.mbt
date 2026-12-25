@@ -58,7 +58,9 @@ fn main {
     println("  [\{status}] \{item.title} (tags=\{item.tags.length()})")
   }
   let moonbit_items = @orgmode.filter_by_tag(agenda, "moonbit")
-  println("  Tasks carrying :moonbit: (including inherited): \{moonbit_items.length()}")
+  println(
+    "  Tasks carrying :moonbit: (including inherited): \{moonbit_items.length()}",
+  )
 
   println("\n--- [3] Rendered Markdown Preview ---")
   println(@orgmode.render_markdown(doc))

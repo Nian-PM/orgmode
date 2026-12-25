@@ -33,8 +33,8 @@ pub fn parse_keyword_line(line : String) -> (String, String)? {
 /// Returns `(properties, next_line_index)` if a valid drawer is present.
 pub fn parse_property_drawer(
   lines : Array[String],
-  start : Int,
-) -> (Array[(String, String)], Int)? {
+  start : Int32,
+) -> (Array[(String, String)], Int32)? {
   if start >= lines.length() {
     return None
   }
@@ -141,7 +141,7 @@ pub fn parse_list_item_line(line : String) -> (Bool, ListItem)? {
       None => ()
     }
   }
-  Some((ordered, ListItem::{ bullet, checkbox, content: parse_inlines(rem) }))
+  Some((ordered, ListItem::{ bullet, checkbox, content: parse_inlines(rem), }))
 }
 
 ///|
@@ -230,7 +230,9 @@ pub fn parse_blocks(lines : Array[String]) -> Array[Block] {
       if i < n {
         i = i + 1
       }
-      blocks.push(SrcBlock(language~, args~, code=join_lines_with_nl(code_lines)))
+      blocks.push(
+        SrcBlock(language~, args~, code=join_lines_with_nl(code_lines)),
+      )
       continue
     }
     // 2. Quote block: #+BEGIN_QUOTE

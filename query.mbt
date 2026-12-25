@@ -54,7 +54,7 @@ fn collect_agenda(
 /// in document order. Supports Org-mode tag inheritance by default.
 pub fn extract_agenda(
   doc : OrgDocument,
-  inherit_tags? : Bool = true,
+  inherit_tags~ : Bool = true,
 ) -> Array[AgendaItem] {
   let out : Array[AgendaItem] = []
   collect_agenda(doc.headings, [], [], inherit_tags, out)
@@ -123,7 +123,7 @@ pub fn extract_scheduled_or_deadlines(doc : OrgDocument) -> Array[AgendaItem] {
 ///|
 fn collect_toc(
   headings : Array[Heading],
-  max_level : Int?,
+  max_level : Int32?,
   out : Array[TocEntry],
 ) -> Unit {
   for h in headings {
@@ -148,7 +148,7 @@ fn collect_toc(
 /// limiting depth to `max_level`.
 pub fn extract_toc(
   doc : OrgDocument,
-  max_level? : Int? = None,
+  max_level~ : Int32? = None,
 ) -> Array[TocEntry] {
   let out : Array[TocEntry] = []
   collect_toc(doc.headings, max_level, out)

@@ -1,0 +1,213 @@
+// Generated file, DON'T EDIT IT
+package "nian_pm/orgmode"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn default_todo_keywords() -> Array[String]
+
+pub fn extract_agenda(OrgDocument, inherit_tags? : Bool) -> Array[AgendaItem]
+
+pub fn extract_scheduled_or_deadlines(OrgDocument) -> Array[AgendaItem]
+
+pub fn extract_toc(OrgDocument, max_level? : Int32?) -> Array[TocEntry]
+
+pub fn filter_by_priority(Array[AgendaItem], Priority) -> Array[AgendaItem]
+
+pub fn filter_by_tag(Array[AgendaItem], String) -> Array[AgendaItem]
+
+pub fn filter_by_todo(Array[AgendaItem], String) -> Array[AgendaItem]
+
+pub fn format_org(OrgDocument) -> String
+
+pub fn format_planning(Planning) -> String
+
+pub fn format_timestamp(Timestamp) -> String
+
+pub fn get_property(Heading, String) -> String?
+
+pub fn inlines_to_plain_text(Array[Inline]) -> String
+
+pub fn parse(String) -> OrgDocument
+
+pub fn parse_blocks(Array[String]) -> Array[Block]
+
+pub fn parse_heading_line(String, todo_keywords? : Array[String]) -> HeadingHeader?
+
+pub fn parse_inlines(String) -> Array[Inline]
+
+pub fn parse_keyword_line(String) -> (String, String)?
+
+pub fn parse_list_item_line(String) -> (Bool, ListItem)?
+
+pub fn parse_planning_line(String) -> Planning?
+
+pub fn parse_property_drawer(Array[String], Int32) -> (Array[(String, String)], Int32)?
+
+pub fn parse_table_row(String) -> TableRow?
+
+pub fn parse_timestamp(String) -> Timestamp?
+
+pub fn render_html(OrgDocument) -> String
+
+pub fn render_markdown(OrgDocument) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AgendaItem {
+  level : Int32
+  todo : String?
+  priority : Priority?
+  title : String
+  tags : Array[String]
+  planning : Planning?
+  path : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Block {
+  Paragraph(Array[Inline])
+  SrcBlock(language~ : String, args~ : String, code~ : String)
+  QuoteBlock(Array[Block])
+  ExampleBlock(String)
+  List(ordered~ : Bool, items~ : Array[ListItem])
+  Table(Array[TableRow])
+  HorizontalRule
+  Keyword(key~ : String, value~ : String)
+  Comment(String)
+  FootnoteDef(label~ : String, content~ : Array[Inline])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CheckboxState {
+  Unchecked
+  Checked
+  Partial
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Heading {
+  level : Int32
+  todo : String?
+  priority : Priority?
+  title : Array[Inline]
+  raw_title : String
+  tags : Array[String]
+  planning : Planning?
+  properties : Array[(String, String)]
+  body : Array[Block]
+  children : Array[Heading]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HeadingHeader {
+  level : Int32
+  todo : String?
+  priority : Priority?
+  raw_title : String
+  title : Array[Inline]
+  tags : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Inline {
+  Text(String)
+  Bold(Array[Inline])
+  Italic(Array[Inline])
+  Underline(Array[Inline])
+  Strike(Array[Inline])
+  Code(String)
+  Verbatim(String)
+  Link(target~ : String, description~ : String?)
+  InlineTimestamp(Timestamp)
+  FootnoteRef(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ListItem {
+  bullet : String
+  checkbox : CheckboxState?
+  content : Array[Inline]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OrgDocument {
+  title : String?
+  author : String?
+  date : String?
+  keywords : Array[(String, String)]
+  preamble : Array[Block]
+  headings : Array[Heading]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Planning {
+  scheduled : Timestamp?
+  deadline : Timestamp?
+  closed : Timestamp?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Priority {
+  A
+  B
+  C
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Repeater {
+  kind : RepeaterKind
+  value : Int32
+  unit : TimeUnit
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RepeaterKind {
+  Cumulative
+  CatchUp
+  Restart
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TableRow {
+  Cells(Array[String])
+  Separator
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TimeUnit {
+  Hour
+  Day
+  Week
+  Month
+  Year
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Timestamp {
+  active : Bool
+  year : Int32
+  month : Int32
+  day : Int32
+  day_name : String?
+  time_start : String?
+  time_end : String?
+  repeater : Repeater?
+  warning : (Int32, TimeUnit)?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TocEntry {
+  level : Int32
+  title : String
+  todo : String?
+  tags : Array[String]
+}
+
+// Type aliases
+
+// Traits

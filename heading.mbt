@@ -64,7 +64,7 @@ fn extract_heading_tags(text : String) -> (String, Array[String]) {
 /// Parsed components of a single Org heading line (`*+ [TODO] [#P] Title :tags:`).
 #derive(Eq, Debug)
 pub(all) struct HeadingHeader {
-  level : Int
+  level : Int32
   todo : String?
   priority : Priority?
   raw_title : String
@@ -77,7 +77,7 @@ pub(all) struct HeadingHeader {
 /// Returns `None` if `line` does not start with one or more `*` followed by whitespace.
 pub fn parse_heading_line(
   line : String,
-  todo_keywords? : Array[String] = default_todo_keywords(),
+  todo_keywords~ : Array[String] = default_todo_keywords(),
 ) -> HeadingHeader? {
   let cs = chars_of(line)
   let n = cs.length()

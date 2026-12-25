@@ -41,13 +41,13 @@ fn parse_repeater_token(tok : String) -> Repeater? {
     return None
   }
   match (parse_uint_slice(cs, idx, n - 1), parse_time_unit(cs[n - 1])) {
-    (Some(v), Some(u)) if v > 0 => Some(Repeater::{ kind, value: v, unit: u })
+    (Some(v), Some(u)) if v > 0 => Some(Repeater::{ kind, value: v, unit: u, })
     _ => None
   }
 }
 
 ///|
-fn parse_warning_token(tok : String) -> (Int, TimeUnit)? {
+fn parse_warning_token(tok : String) -> (Int32, TimeUnit)? {
   let cs = chars_of(tok)
   let n = cs.length()
   if n < 3 || cs[0] != '-' {
@@ -116,7 +116,7 @@ pub fn parse_timestamp(input : String) -> Timestamp? {
   let mut time_start : String? = None
   let mut time_end : String? = None
   let mut repeater : Repeater? = None
-  let mut warning : (Int, TimeUnit)? = None
+  let mut warning : (Int32, TimeUnit)? = None
   for i = 1; i < tokens.length(); i = i + 1 {
     let tok = tokens[i]
     let tcs = chars_of(tok)
@@ -275,7 +275,7 @@ pub fn parse_planning_line(line : String) -> Planning? {
     }
   }
   if found {
-    Some(Planning::{ scheduled, deadline, closed })
+    Some(Planning::{ scheduled, deadline, closed, })
   } else {
     None
   }

@@ -22,10 +22,9 @@ test "parse_heading_line full syntax with TODO, priority, inline title, and tags
 ///|
 test "parse_heading_line ignores non-headings and supports custom TODO keywords" {
   assert_eq(@orgmode.parse_heading_line("*bold* text at line start"), None)
-  let custom = @orgmode.parse_heading_line(
-    "* REVIEW Check PR #42 :code:",
-    todo_keywords=["REVIEW", "MERGED"],
-  )
+  let custom = @orgmode.parse_heading_line("* REVIEW Check PR #42 :code:", todo_keywords=[
+    "REVIEW", "MERGED",
+  ])
   match custom {
     Some(hdr) => {
       assert_eq(hdr.todo, Some("REVIEW"))

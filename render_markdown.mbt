@@ -176,7 +176,11 @@ fn render_blocks_md(blocks : Array[Block], sb : StringBuilder) -> Unit {
 }
 
 ///|
-fn render_heading_md(h : Heading, level_offset : Int, sb : StringBuilder) -> Unit {
+fn render_heading_md(
+  h : Heading,
+  level_offset : Int32,
+  sb : StringBuilder,
+) -> Unit {
   let eff_level = h.level + level_offset
   let hashes = if eff_level > 6 { 6 } else { eff_level }
   for _i = 0; _i < hashes; _i = _i + 1 {

@@ -10,7 +10,7 @@ fn chars_of(s : String) -> Array[Char] {
 
 ///|
 /// Converts a slice `cs[start..end]` back into a `String`.
-fn slice_str(cs : Array[Char], start : Int, end : Int) -> String {
+fn slice_str(cs : Array[Char], start : Int32, end : Int32) -> String {
   let sb = StringBuilder()
   let lo = if start < 0 { 0 } else { start }
   let hi = if end > cs.length() { cs.length() } else { end }
@@ -96,7 +96,7 @@ fn split_lines(s : String) -> Array[String] {
 
 ///|
 /// Parses a non-negative integer from `cs[start..end]`, returning `None` on invalid input.
-fn parse_uint_slice(cs : Array[Char], start : Int, end : Int) -> Int? {
+fn parse_uint_slice(cs : Array[Char], start : Int32, end : Int32) -> Int32? {
   if start >= end || start < 0 || end > cs.length() {
     return None
   }
@@ -113,7 +113,7 @@ fn parse_uint_slice(cs : Array[Char], start : Int, end : Int) -> Int? {
 
 ///|
 /// Checks whether `cs` starting at `pos` matches ASCII string `pat` case-insensitively.
-fn match_ci_at(cs : Array[Char], pos : Int, pat : String) -> Bool {
+fn match_ci_at(cs : Array[Char], pos : Int32, pat : String) -> Bool {
   let pcs = chars_of(pat)
   if pos + pcs.length() > cs.length() {
     return false
@@ -149,7 +149,7 @@ fn split_whitespace(s : String) -> Array[String] {
 
 ///|
 /// Formats an integer with leading zeros to at least `width` digits.
-fn pad_int(val : Int, width : Int) -> String {
+fn pad_int(val : Int32, width : Int32) -> String {
   let s = val.to_string()
   let mut pad = width - s.length()
   if pad <= 0 {

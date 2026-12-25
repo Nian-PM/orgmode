@@ -79,8 +79,10 @@ pub fn parse(input : String) -> OrgDocument {
     let trimmed = trim_str(lines[i])
     let tcs = chars_of(trimmed)
     if !in_verbatim_block &&
-      (match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
-      match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")) {
+      (
+        match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
+        match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")
+      ) {
       in_verbatim_block = true
       continue
     }
@@ -116,8 +118,10 @@ pub fn parse(input : String) -> OrgDocument {
     let trimmed = trim_str(line)
     let tcs = chars_of(trimmed)
     if !in_verbatim_block &&
-      (match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
-      match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")) {
+      (
+        match_ci_at(tcs, 0, "#+BEGIN_SRC") ||
+        match_ci_at(tcs, 0, "#+BEGIN_EXAMPLE")
+      ) {
       in_verbatim_block = true
     } else if in_verbatim_block &&
       (match_ci_at(tcs, 0, "#+END_SRC") || match_ci_at(tcs, 0, "#+END_EXAMPLE")) {

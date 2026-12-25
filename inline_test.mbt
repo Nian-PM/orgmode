@@ -3,7 +3,9 @@ test "parse_inlines emphasis, code, verbatim, link, footnote, and timestamp" {
   let nodes = @orgmode.parse_inlines(
     "Hello *bold* /italic/ ~code~ =raw= [[https://moonbitlang.com][MoonBit]] [fn:1] <2026-12-25 Fri>",
   )
-  assert_true(nodes.contains(@orgmode.Inline::Bold([@orgmode.Inline::Text("bold")])))
+  assert_true(
+    nodes.contains(@orgmode.Inline::Bold([@orgmode.Inline::Text("bold")])),
+  )
   assert_true(
     nodes.contains(@orgmode.Inline::Italic([@orgmode.Inline::Text("italic")])),
   )

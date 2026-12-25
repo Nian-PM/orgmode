@@ -183,7 +183,7 @@ fn render_blocks_html(blocks : Array[Block], sb : StringBuilder) -> Unit {
 ///|
 fn render_heading_html(
   h : Heading,
-  level_offset : Int,
+  level_offset : Int32,
   sb : StringBuilder,
 ) -> Unit {
   let eff = h.level + level_offset
