@@ -152,7 +152,7 @@ pub fn parse_timestamp(input : String) -> Timestamp? {
 ///|
 /// Formats a structured `Timestamp` back into canonical Org-mode syntax.
 pub fn format_timestamp(ts : Timestamp) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   sb.write_char(if ts.active { '<' } else { '[' })
   sb.write_string(pad_int(ts.year, 4))
   sb.write_char('-')
@@ -297,7 +297,7 @@ pub fn format_planning(p : Planning) -> String {
     Some(ts) => parts.push("SCHEDULED: " + format_timestamp(ts))
     None => ()
   }
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for i = 0; i < parts.length(); i = i + 1 {
     if i > 0 {
       sb.write_char(' ')

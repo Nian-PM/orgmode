@@ -11,7 +11,7 @@ fn chars_of(s : String) -> Array[Char] {
 ///|
 /// Converts a slice `cs[start..end]` back into a `String`.
 fn slice_str(cs : Array[Char], start : Int, end : Int) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   let lo = if start < 0 { 0 } else { start }
   let hi = if end > cs.length() { cs.length() } else { end }
   for i = lo; i < hi; i = i + 1 {
@@ -45,7 +45,7 @@ fn to_upper_char(c : Char) -> Char {
 ///|
 /// Converts an entire string's ASCII characters to uppercase.
 fn to_upper_ascii(s : String) -> String {
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   for ch in s {
     sb.write_char(to_upper_char(ch))
   }
@@ -71,7 +71,7 @@ fn trim_str(s : String) -> String {
 /// Splits a string into normalized lines (handling both `\r\n` and `\n`).
 fn split_lines(s : String) -> Array[String] {
   let lines : Array[String] = []
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   let cs = chars_of(s)
   let mut i = 0
   while i < cs.length() {
@@ -155,7 +155,7 @@ fn pad_int(val : Int, width : Int) -> String {
   if pad <= 0 {
     return s
   }
-  let sb = StringBuilder::new()
+  let sb = StringBuilder()
   while pad > 0 {
     sb.write_char('0')
     pad = pad - 1
