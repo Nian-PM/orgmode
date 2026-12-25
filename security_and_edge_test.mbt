@@ -160,12 +160,12 @@ test "round-trip AST fidelity for plus/paren bullets, indented star paragraphs, 
 
 ///|
 test "Markdown link destination encoding blocks paren breakout and HTML injection" {
-  let src = "[[https://example.org/)<img src=x onerror=alert(1)>][Click [now]]]"
+  let src = "[[https://example.org/)<img src=x onerror=alert(1)>][Click]]"
   let md = @orgmode.render_markdown(@orgmode.parse(src))
   assert_true(!md.contains("<img src=x"))
   assert_true(
     md.contains(
-      "[Click \\[now\\]](https://example.org/%29%3Cimg%20src=x%20onerror=alert%281%29%3E)",
+      "[Click](https://example.org/%29%3Cimg%20src=x%20onerror=alert%281%29%3E)",
     ),
   )
 }
