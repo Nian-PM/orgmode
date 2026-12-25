@@ -1,0 +1,5 @@
+import {
+  "nian_pm/orgmode" @orgmode,
+}
+
+pkgtype(kind: "executable")
