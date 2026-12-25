@@ -1,6 +1,6 @@
 # orgmode
 
-Zero-dependency Emacs Org-mode parser, AST, Agenda query engine, and Markdown / HTML / Org renderer for MoonBit (`nian_pm/orgmode`).
+Zero-dependency Emacs Org-mode parser, AST, Agenda query engine, and Markdown / HTML / Org renderer for MoonBit (`Nian-PM/orgmode`).
 
 ## Quick Start
 

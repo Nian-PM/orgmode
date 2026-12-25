@@ -1,5 +1,5 @@
 import {
-  "nian_pm/orgmode",
+  "Nian-PM/orgmode",
 }
 
 pkgtype(kind: "executable")

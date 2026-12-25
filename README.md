@@ -2,7 +2,7 @@
 
 Zero-dependency Emacs Org-mode parser, hierarchical AST, Agenda query engine, and Markdown / HTML / Org renderer for [MoonBit](https://www.moonbitlang.com/).
 
-`nian_pm/orgmode` brings first-class Org-mode support to the MoonBit ecosystem—targeting WebAssembly, JavaScript, and Native backends with zero external dependencies.
+`Nian-PM/orgmode` brings first-class Org-mode support to the MoonBit ecosystem—targeting WebAssembly, JavaScript, and Native backends with zero external dependencies.
 
 ## Features
 
@@ -15,17 +15,17 @@ Zero-dependency Emacs Org-mode parser, hierarchical AST, Agenda query engine, an
 
 ## Installation
 
-Add `nian_pm/orgmode` to your MoonBit project:
+Add `Nian-PM/orgmode` to your MoonBit project:
 
 ```bash
-moon add nian_pm/orgmode
+moon add Nian-PM/orgmode
 ```
 
 Then import it in your package's `moon.pkg`:
 
 ```
 import {
-  "nian_pm/orgmode" @orgmode,
+  "Nian-PM/orgmode" @orgmode,
 }
 ```
 

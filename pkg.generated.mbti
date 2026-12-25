@@ -1,5 +1,5 @@
 // Generated file, DON'T EDIT IT
-package "nian_pm/orgmode"
+package "Nian-PM/orgmode"
 
 import {
   "moonbitlang/core/debug",

@@ -1,4 +1,4 @@
-name = "nian_pm/orgmode"
+name = "Nian-PM/orgmode"
 
 version = "0.1.0"
 
@@ -8,7 +8,15 @@ repository = "https://github.com/Nian-PM/orgmode"
 
 license = "MIT"
 
-keywords = [ "org-mode", "orgmode", "parser", "ast", "markdown", "html", "emacs" ]
+keywords = [
+  "org-mode",
+  "orgmode",
+  "parser",
+  "ast",
+  "markdown",
+  "html",
+  "emacs",
+]
 
 preferred_target = "wasm"
 
