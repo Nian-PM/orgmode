@@ -1,80 +1,124 @@
-# orgmode
+# `Nian-PM/orgmode`
 
-Zero-dependency Emacs Org-mode parser, hierarchical AST, Agenda query engine, and Markdown / HTML / Org renderer for [MoonBit](https://www.moonbitlang.com/).
+> **Single-pass, zero-dependency, UTF-16 lossless CST Emacs Org-mode engine for MoonBit** — targeting `wasm`, `wasm-gc`, `js`, and `native`.
 
-`Nian-PM/orgmode` brings pure-MoonBit Org-mode parsing, structured task extraction, and safe multi-format rendering to WebAssembly, JavaScript, and Native backends with zero external dependencies.
+`Nian-PM/orgmode` parses Emacs Org-mode documents in a single zero-`Array[Char]`
+pass over UTF-16 code units, builds a **byte-exact lossless Concrete Syntax Tree
+(`CstDoc`)**, and drives AST projection, diagnostics, Org-roam link indexing,
+calendar/clock rollups, Kleene three-valued queries, semantic diffs, guarded
+surgical edits, and GFM Markdown / XSS-safe HTML / canonical Org / Agent JSON
+outputs from that single tree.
 
-## Features
+## Highlights (`v0.2.0`)
 
-| Module | Public API | Capabilities |
-| --- | --- | --- |
-| **Document Parser** | `parse`, `parse_heading_line`, `parse_blocks`, `parse_inlines` | Heading trees, custom `#+TODO:` keywords, priorities `[#A]`–`[#C]`, tags, `:PROPERTIES:` drawers, src/quote/example blocks, tables, flat checkbox lists, footnotes |
-| **Timestamps & Planning** | `parse_timestamp`, `format_timestamp`, `parse_planning_line`, `format_planning` | Active `<...>` and inactive `[...]` timestamps with Gregorian calendar validation, time ranges, repeaters (`+`, `++`, `.+`), `-Nd` warnings, `SCHEDULED:` / `DEADLINE:` / `CLOSED:` |
-| **Agenda & Outline Query** | `extract_agenda`, `filter_by_todo`, `filter_by_tag`, `filter_by_priority`, `extract_scheduled_or_deadlines`, `extract_toc`, `get_property` | Org-mode tag inheritance (including `#+FILETAGS:`), breadcrumb paths, TODO/priority/schedule filtering, TOC extraction |
-| **Multi-Format Renderers** | `render_markdown`, `render_html`, `format_org`, `inlines_to_plain_text` | GFM Markdown export (dynamic code fences & normalized column counts), XSS-safe HTML export (HTML escaping + safe URL scheme allowlist), and canonical Org formatter |
+- **True Recursive Lossless CST**: `parse_cst(src).to_source() == src` across
+  empty strings, CRLF/bare CR, emoji surrogate pairs, nested/unclosed
+  `#+BEGIN_QUOTE`, `#+BEGIN_VERSE`, generic `#+BEGIN_<NAME>` special blocks,
+  nested/description lists, malformed drawers, and orphaned affiliated keywords.
+- **Single Source of Truth, Zero `chars_of`**: Zero `Array[Char]` allocations
+  anywhere in the repo. `calendar`, `query`, `diff`, and `edit` all consume
+  `CstDoc` directly with zero raw-text re-scanning.
+- **Rich Syntax & GFM Fidelity**:
+  - Nested indented lists (`MAX_LIST_DEPTH = 16`), multi-line continuations, and
+    description lists (`- term :: def`).
+  - `#+BEGIN_VERSE`, generic `#+BEGIN_<NAME>` special blocks (lowering
+    `NOTE`/`TIP`/`IMPORTANT`/`WARNING`/`CAUTION` to GFM alerts `> [!WARNING]`).
+  - Org-roam `[[id:...]]` links render as `#org-id-...` anchors in HTML & MD
+    (matching `<section id="org-id-...">`); `:ARCHIVE:` renders headline stub only.
+  - Table code-span pipe preservation (`| ~a | b~ |`), negative cells (`|-1|2|`),
+    and balanced `[...]` inside link descriptions (`[[url][link [1]]]`).
+- **Measured Native `--release` Speed** (Apple M2 Pro, `moon bench`, identical inputs):
+  - `parse_cst` (27,562 B, 100 sections): **61.03 MB/s** (`451.62 µs`); 1,000 sections (277,162 B): **61.18 MB/s** (`4.53 ms`, **84.7×** faster than Pandoc 3.11 startup-adjusted)
+  - `analyze` (27,562 B / 277,162 B): **12.70× / 13.00×** faster than the archived `Array[Char]` prototype
+  - `deep_unique_tags_500.org` (137,554 B standalone fixture; `verify_suite` generator is 133,534 B / 500 lines): **3.56 ms** (`parse_cst`) / **3.71 ms** (`analyze`, **12.57×** faster than prototype `46.63 ms`)
+  - Inline scan (5,000 mixed tokens, 17,501 B): **119.85 MB/s** (`146.02 µs`); 20,000 `*a ` (60,001 B): **192.58 MB/s** (Pandoc **TIMEOUT >15 s**)
+  - 512 unclosed `#+BEGIN_QUOTE` (7,168 B): **90.78 µs** `analyze` (**610×** faster than `v0.1.1`, **1,762×** faster than Pandoc adj); 4,096 unclosed (57,344 B): **696.43 µs** (Pandoc `-t gfm` **12.24 s**)
+- **Compact Multi-Target Footprint** (`cmd/main` full 5-package CLI with `moonbitlang/core/env`):
+  - `wasm-gc`: **201.5 KiB** raw / **76.3 KiB** gzip
+  - `wasm`: **220.1 KiB** raw / **84.9 KiB** gzip
+  - `js`: **770.6 KiB** raw / **105.4 KiB** gzip
+  - `native`: **775.8 KiB** raw / **289.3 KiB** gzip
+- **Externally Verified**:
+  - **91/91** Pandoc 3.11 differential & round-trip cases (**66/66** round-trip,
+    **66/66** cross-oracle, **66/66** strict 8-invariant **GFM second-oracle**,
+    **9/9** diagnostics, **2/2** security, **6/6** scaling, **0 failures**)
+  - **92/92** tests green across all 4 targets (`wasm`, `wasm-gc`, `js`, `native`, `--deny-warn`)
+  - **8** QuickCheck property suites + **7** geometric `N/2N/4N` scaling gates (auto-scaled `>= 1 ms`, zero floor masking)
 
-## Installation
+## Architecture
 
-Add `Nian-PM/orgmode` to your MoonBit project:
+```text
+source : String
+  │
+  ▼  build_source_buf (1 UTF-16 loop: line_starts/ends + FNV-1a 64-bit hash)
+SourceBuf
+  │
+  ▼  ScanCtx (single forward sweep: verbatim shield, iterative quotes,
+  │           special blocks, nested/desc lists, affiliated keywords,
+  │           drawers, CLOCK:, JoinedLineMap inline links & diagnostics)
+CstDoc  ──►  to_source() == source  (byte-exact recursive identity)
+  ├──► cst_to_document  ──►  OrgDocument (all 24 v0.1.1 fns; extended ListItem/Block)
+  │       ├──► format_org      (canonical idempotent Org)
+  │       ├──► render_html     (strict URI allowlist, XSS-safe HTML, #org-id anchors)
+  │       └──► render_markdown (2-layer MdBlock/MdInline IR + MdWriter + GFM alerts)
+  ├──► export_agent_json / analysis_to_json (Schema 1.0, explicit JSON null)
+  ├──► @calendar  (Int64 dates, +/++/.+ repeaters, zero-rescan CLOCK: rollup)
+  ├──► @query     (Kleene 3-valued logic, memoized Ancestor/Descendant, LinksToId)
+  ├──► @diff      (3-tier anchor matching, workflow | flip, diagnostic deltas)
+  └──► @edit      (snapshot-locked pure CST slot-span splicer + re-parse guard)
+```
+
+## Subpackages
+
+| Package | Role |
+| --- | --- |
+| `Nian-PM/orgmode` | Core UTF-16 `SourceBuf`, lossless `CstDoc`, extended `OrgDocument`, diagnostics, 3 renderers, Schema 1.0 JSON |
+| `Nian-PM/orgmode/calendar` | Hinnant `Int64` Gregorian dates, `+`/`++`/`.+` repeaters with O(1) jumps, `CLOCK:` rollup |
+| `Nian-PM/orgmode/query` | Typed `Predicate` AST, Kleene 3-valued logic, `LinksToId` Org-roam backlinks, provenance evidence |
+| `Nian-PM/orgmode/diff` | `:ID:`/`:CUSTOM_ID:`/parent-anchored semantic diff, workflow `|` flip & impact counters |
+| `Nian-PM/orgmode/edit` | Pure CST span splicer with hash guard, repeater/logbook refusals, CRLF & UTF-16 safety |
+| `Nian-PM/orgmode/cmd/main` | Cross-target CLI (`demo`, `md`, `html`, `fmt`, `json`, `check`, `clock`, `query`, `diff`, `edit`) |
+
+## Quick Start
 
 ```bash
 moon add Nian-PM/orgmode
 ```
 
-Then import it in your package's `moon.pkg`:
-
-```
-import {
-  "Nian-PM/orgmode",
-}
-```
-
-## Quick Start
-
 ```moonbit
 let src =
   #|#+TITLE: Sprint Plan
-  #|#+FILETAGS: :engineering:
+  #|#+TODO: OPEN | SHIPPED
   #|
-  #|* TODO [#A] Ship parser :moonbit:
-  #|DEADLINE: <2026-12-31 Thu>
-  #|- [X] AST & inline markup
-  #|- [ ] Publish package
+  #|* OPEN [#A] Release v0.2.0 :core:
+  #|:PROPERTIES:
+  #|:ID: rel-020
+  #|:END:
+  #|See [[id:docs-01][Docs]] and *bold* ~code~.
+  #|
+let cst = @orgmode.parse_cst(src)
+assert_eq(cst.to_source(), src)
 
-let doc = @orgmode.parse(src)
-
-// Extract agenda tasks with FILETAGS + ancestor tag inheritance
-let agenda = @orgmode.extract_agenda(doc)
-let high_pri = @orgmode.filter_by_priority(agenda, @orgmode.Priority::A)
-
-// Export to Markdown or XSS-safe HTML
+let json = @orgmode.export_agent_json(src)
+let doc = @orgmode.cst_to_document(cst)
 let md = @orgmode.render_markdown(doc)
 let html = @orgmode.render_html(doc)
-
-// Canonical round-trip Org formatting
-let canonical = @orgmode.format_org(doc)
 ```
 
-## Run Example & Tests
+## Verification & Documentation
 
-Clone the repository and reproduce all checks across `wasm`, `js`, and `native` backends:
+- [Support Matrix & Intentional Divergences](docs/SUPPORT_MATRIX.md)
+- [Multi-Backend Benchmarks & Binary Sizes](docs/BENCHMARKS.md)
+- [CLI Usage (`cmd/main`)](cmd/main/README.md)
+- [Changelog](CHANGELOG.md)
 
 ```bash
-git clone https://github.com/Nian-PM/orgmode.git
-cd orgmode
-moon check
-moon test --target wasm
-moon test --target js
-moon test --target native
-moon run cmd/main
+moon fmt --check
+moon check --target wasm-gc --deny-warn
+moon test --target native --deny-warn
+moon run cmd/main --target native -- md "* Hello *bold*"
 ```
-
-## Supported Scope & Design Notes (v0.1.0)
-
-- **Security**: `render_html` escapes HTML entities and validates link targets against a safe scheme allowlist (`http`, `https`, `mailto`, `file`, `#anchor`, and relative paths), downgrading `javascript:` / `vbscript:` / `data:` payloads to plain text. `render_markdown` escapes raw angle brackets and chooses dynamic backtick fence lengths.
-- **Parser & Round-Trip Fidelity**: Uses a typed verbatim block state machine (`Outside` / `InSrc` / `InExample`) with exact directive word boundaries, strict Gregorian date/time validation, Int32 overflow checks, and `O(n)` bracket scanning. Canonical `format_org` preserves list bullet styles (`-`, `+`, `1.`, `3)`), escaped link targets, and multi-column table separators across supported AST constructs.
-- **Current Scope Boundaries**: Plain lists are modeled as flat lists in v0.1.0 (nested sublists are planned for a future release); Markdown/HTML exports focus on document structure, headings, TODO labels, tables, code blocks, and inline markup while planning timestamps and property drawers are queried via the structured AST / Agenda API.
 
 ## License
 
-MIT License — see [LICENSE](LICENSE).
+MIT — Copyright (c) 2026 Nian-PM.

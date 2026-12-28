@@ -1,0 +1,8 @@
+import {
+  "Nian-PM/orgmode",
+  "Nian-PM/orgmode/calendar",
+  "Nian-PM/orgmode/edit",
+  "moonbitlang/core/bench",
+  "moonbitlang/core/quickcheck",
+  "moonbitlang/core/quickcheck/shrink",
+} for "test"

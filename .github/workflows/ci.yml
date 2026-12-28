@@ -7,7 +7,7 @@ on:
     branches: [ main ]
 
 jobs:
-  check-build-test:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -21,20 +21,35 @@ jobs:
       - name: Verify toolchain version
         run: moon version
 
-      - name: Check
-        run: moon check
+      - name: Enforce zero chars_of rule
+        run: "! grep -rn 'chars_of' --include='*.mbt' ."
 
-      - name: Build (wasm, js, native)
+      - name: Format check
+        run: moon fmt --check
+
+      - name: Check with --deny-warn (wasm, wasm-gc, js, native)
         run: |
-          moon build --target wasm
-          moon build --target js
-          moon build --target native
+          for target in wasm wasm-gc js native; do
+            moon check --target "$target" --deny-warn
+          done
 
-      - name: Test (wasm, js, native)
+      - name: Test with --deny-warn (wasm, wasm-gc, js, native)
         run: |
-          moon test --target wasm
-          moon test --target js
-          moon test --target native
+          for target in wasm wasm-gc js native; do
+            moon test --target "$target" --deny-warn
+          done
 
-      - name: Run CLI example
-        run: moon run cmd/main
+      - name: Verify byte-identical CLI output across wasm, wasm-gc, js, native
+        run: |
+          for target in wasm wasm-gc js native; do
+            moon run cmd/main --target "$target" > "/tmp/out_${target}.txt"
+          done
+          cmp -s /tmp/out_wasm.txt /tmp/out_wasm-gc.txt
+          cmp -s /tmp/out_wasm.txt /tmp/out_js.txt
+          cmp -s /tmp/out_wasm.txt /tmp/out_native.txt
+
+      - name: Verify package archive cleanliness
+        run: |
+          moon package --list 2>&1 | tee /tmp/pkg_list.txt
+          grep -v '^Package to ' /tmp/pkg_list.txt > /tmp/pkg_entries.txt
+          ! grep -E '\.(mjs|wasm|exe|pyc|zip)$|pandoc_ground_truth' /tmp/pkg_entries.txt

@@ -1,0 +1,25 @@
+// Generated file, DON'T EDIT IT
+package "Nian-PM/orgmode/verify_suite"
+
+// Values
+pub fn build_deep_headings(Int32) -> String
+
+pub fn build_deep_unique_tags(Int32) -> String
+
+pub fn build_dense_tags(Int32) -> String
+
+pub fn build_dense_timestamps(Int32) -> String
+
+pub fn build_long_paragraph(Int32) -> String
+
+pub fn build_normal_doc(Int32) -> String
+
+pub fn build_unclosed_quotes(Int32) -> String
+
+// Errors
+
+// Types and methods
+
+// Type aliases
+
+// Traits
