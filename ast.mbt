@@ -8,6 +8,15 @@ pub(all) enum Priority {
 }
 
 ///|
+pub impl ToJson for Priority with fn to_json(self) {
+  match self {
+    A => Json::string("A")
+    B => Json::string("B")
+    C => Json::string("C")
+  }
+}
+
+///|
 /// Checkbox state inside an Org plain list item (`[ ]`, `[X]`, `[-]`).
 #derive(Eq, Debug)
 pub(all) enum CheckboxState {
@@ -86,12 +95,14 @@ pub(all) enum Inline {
 }
 
 ///|
-/// Single item inside an ordered or unordered Org list.
+/// Single item inside an ordered, unordered, or description Org list.
 #derive(Eq, Debug)
 pub(all) struct ListItem {
   bullet : String
   checkbox : CheckboxState?
+  term : Array[Inline]?
   content : Array[Inline]
+  children : Array[Block]
 }
 
 ///|
@@ -115,12 +126,29 @@ pub(all) enum Block {
   HorizontalRule
   Keyword(key~ : String, value~ : String)
   Comment(String)
+  CommentBlock(String)
+  VerseBlock(String)
+  ExportBlock(backend~ : String, content~ : String)
+  SpecialBlock(name~ : String, children~ : Array[Block])
+  PropertyDrawer(Array[(String, String)])
+  Drawer(name~ : String, content~ : String)
   FootnoteDef(label~ : String, content~ : Array[Inline])
 }
 
 ///|
-/// Hierarchical Org heading node with optional TODO keyword, priority, tags,
-/// planning line, property drawer, body blocks, and nested child headings.
+/// Parsed components of a single Org heading line (`*+ [TODO] [#P] Title :tags:`).
+#derive(Eq, Debug)
+pub(all) struct HeadingHeader {
+  level : Int32
+  todo : String?
+  priority : Priority?
+  raw_title : String
+  title : Array[Inline]
+  tags : Array[String]
+}
+
+///|
+/// Hierarchical Org heading node (`v0.1.1`-compatible value AST).
 #derive(Eq, Debug)
 pub(all) struct Heading {
   level : Int32
@@ -136,7 +164,7 @@ pub(all) struct Heading {
 }
 
 ///|
-/// Top-level parsed Org-mode document.
+/// Top-level parsed Org-mode document (`v0.1.1`-compatible value AST).
 #derive(Eq, Debug)
 pub(all) struct OrgDocument {
   title : String?
@@ -168,4 +196,419 @@ pub(all) struct TocEntry {
   title : String
   todo : String?
   tags : Array[String]
+}
+
+///|
+/// Classification of a heading's TODO keyword under a `WorkflowConfig`.
+#derive(Eq, Debug)
+pub(all) enum TodoState {
+  Open
+  Done
+  Unconfigured
+}
+
+///|
+pub impl ToJson for TodoState with fn to_json(self) {
+  match self {
+    Open => Json::string("open")
+    Done => Json::string("done")
+    Unconfigured => Json::string("unconfigured")
+  }
+}
+
+///|
+/// Document TODO workflow keywords split into active (before `|`) and done (after `|`).
+#derive(Eq, Debug)
+pub(all) struct WorkflowConfig {
+  active : Array[String]
+  done : Array[String]
+}
+
+///|
+pub impl ToJson for WorkflowConfig with fn to_json(self) {
+  let obj : Map[String, Json] = Map([])
+  obj["active"] = @json.to_json(self.active)
+  obj["done"] = @json.to_json(self.done)
+  Json::object(obj)
+}
+
+///|
+/// Severity level for a structured analysis diagnostic.
+#derive(Eq, Debug)
+pub(all) enum DiagnosticSeverity {
+  Error
+  Warning
+  Info
+}
+
+///|
+pub impl ToJson for DiagnosticSeverity with fn to_json(self) {
+  match self {
+    Error => Json::string("error")
+    Warning => Json::string("warning")
+    Info => Json::string("info")
+  }
+}
+
+///|
+/// Machine-readable diagnostic category for Org syntax and semantic checks.
+#derive(Eq, Debug)
+pub(all) enum DiagnosticCode {
+  UnclosedBlock
+  MalformedPropertyDrawer
+  DuplicateId
+  InvalidTimestamp
+  WorkflowConflict
+  EmptyHeadingTitle
+  ClockMismatch
+}
+
+///|
+pub impl ToJson for DiagnosticCode with fn to_json(self) {
+  match self {
+    UnclosedBlock => Json::string("unclosed_block")
+    MalformedPropertyDrawer => Json::string("malformed_property_drawer")
+    DuplicateId => Json::string("duplicate_id")
+    InvalidTimestamp => Json::string("invalid_timestamp")
+    WorkflowConflict => Json::string("workflow_conflict")
+    EmptyHeadingTitle => Json::string("empty_heading_title")
+    ClockMismatch => Json::string("clock_mismatch")
+  }
+}
+
+///|
+/// Structured source diagnostic with UTF-16 span and 1-based line number.
+#derive(Eq, Debug)
+pub(all) struct Diagnostic {
+  severity : DiagnosticSeverity
+  code : DiagnosticCode
+  message : String
+  span : Span
+  line : Int32
+}
+
+///|
+pub impl ToJson for Diagnostic with fn to_json(self) {
+  let obj : Map[String, Json] = Map([])
+  obj["severity"] = @json.to_json(self.severity)
+  obj["code"] = @json.to_json(self.code)
+  obj["message"] = Json::string(self.message)
+  obj["line"] = Json::number(self.line.to_double())
+  obj["span"] = @json.to_json(self.span)
+  Json::object(obj)
+}
+
+///|
+/// Provenance of an effective tag on a heading.
+#derive(Eq, Debug)
+pub(all) enum TagOrigin {
+  Own
+  Inherited(Int32)
+  FileTag
+}
+
+///|
+pub impl ToJson for TagOrigin with fn to_json(self) {
+  let obj : Map[String, Json] = Map([])
+  match self {
+    Own => obj["kind"] = Json::string("own")
+    Inherited(idx) => {
+      obj["kind"] = Json::string("inherited")
+      obj["from_heading_index"] = Json::number(idx.to_double())
+    }
+    FileTag => obj["kind"] = Json::string("file_tag")
+  }
+  Json::object(obj)
+}
+
+///|
+/// Affiliated/positional keyword (`#+NAME:`, `#+CAPTION:`, `#+ATTR_*`, etc.)
+/// stored directly on the target CST element with its exact source span.
+#derive(Eq, Debug)
+pub(all) struct AffiliatedKw {
+  key : String
+  value : String
+  line_span : Span
+  full_span : Span
+}
+
+///|
+/// Single `:KEY: value` slot inside a `:PROPERTIES:` drawer with exact UTF-16 spans.
+#derive(Eq, Debug)
+pub(all) struct PropSlot {
+  key : String
+  value : String
+  key_span : Span
+  value_span : Span
+  full_span : Span
+  line : Int32
+}
+
+///|
+/// Parsed `CLOCK:` entry stored directly inside the lossless CST.
+#derive(Eq, Debug)
+pub(all) struct ClockRecord {
+  start : Timestamp
+  end : Timestamp?
+  declared_minutes : Int64?
+  computed_minutes : Int64?
+  mismatch : Bool
+  span : Span
+  line : Int32
+}
+
+///|
+/// Kind of planning keyword inside a heading planning line.
+#derive(Eq, Debug)
+pub(all) enum PlanningKind {
+  Scheduled
+  Deadline
+  Closed
+}
+
+///|
+/// Single planning entry (`SCHEDULED:`, `DEADLINE:`, `CLOSED:`) with exact spans.
+#derive(Eq, Debug)
+pub(all) struct PlanningSlot {
+  kind : PlanningKind
+  kw_span : Span
+  ts_span : Span
+  timestamp : Timestamp
+}
+
+///|
+/// Exact semantic category of a link extracted during CST parsing.
+#derive(Eq, Debug)
+pub(all) enum LinkKind {
+  Id(String)
+  CustomId(String)
+  File(String)
+  External(String)
+  Internal(String)
+}
+
+///|
+/// Indexed link reference (supports Org-roam `id:` graph & backlink queries).
+#derive(Eq, Debug)
+pub(all) struct OrgLink {
+  target : String
+  description : String?
+  kind : LinkKind
+  line : Int32
+  heading_index : Int32?
+}
+
+///|
+/// Lossless CST element node whose `full_span` covers exact source code units
+/// (including any attached `affiliated` keyword lines and trailing line ending).
+#derive(Eq, Debug)
+pub(all) struct CstElement {
+  full_span : Span
+  affiliated : Array[AffiliatedKw]
+  kind : CstElementKind
+}
+
+///|
+/// Payload variants of a lossless `CstElement`.
+#derive(Eq, Debug)
+pub(all) enum CstElementKind {
+  BlankLines
+  Paragraph(Array[Inline])
+  Src(language~ : String, args~ : String, body_span~ : Span, closed~ : Bool)
+  Example(body_span~ : Span, closed~ : Bool)
+  CommentBlk(body_span~ : Span, closed~ : Bool)
+  Verse(body_span~ : Span, closed~ : Bool)
+  Export(backend~ : String, body_span~ : Span, closed~ : Bool)
+  Quote(
+    open_span~ : Span,
+    children~ : Array[CstElement],
+    close_span~ : Span?,
+    closed~ : Bool,
+  )
+  Special(
+    name~ : String,
+    open_span~ : Span,
+    children~ : Array[CstElement],
+    close_span~ : Span,
+  )
+  PropertyDrawer(Array[PropSlot])
+  Drawer(name~ : String, body_span~ : Span, clocks~ : Array[ClockRecord])
+  Clock(ClockRecord)
+  Table(rows~ : Array[TableRow], has_repeater~ : Bool)
+  List(ordered~ : Bool, items~ : Array[ListItem])
+  HorizontalRule
+  Keyword(key~ : String, value~ : String)
+  CommentLine(String)
+  FootnoteDef(label~ : String, content~ : Array[Inline])
+}
+
+///|
+/// Exact UTF-16 source spans for a heading, its headline slots, planning line,
+/// property drawer, and this heading's own section range (up to the next heading
+/// of any level or EOF, excluding child headings).
+#derive(Eq, Debug)
+pub(all) struct HeadingLocation {
+  full_span : Span
+  headline_span : Span
+  stars_span : Span
+  todo_span : Span?
+  priority_span : Span?
+  title_span : Span
+  tags_span : Span?
+  planning_span : Span?
+  properties_span : Span?
+  line : Int32
+}
+
+///|
+/// Flat pre-order heading section inside the lossless `CstDoc`.
+#derive(Eq, Debug)
+pub(all) struct CstSection {
+  index : Int32
+  parent_index : Int32?
+  headline_full_span : Span
+  planning_full_span : Span?
+  planning_slots : Array[PlanningSlot]
+  planning : Planning?
+  invalid_planning_line : Int32?
+  prop_drawer_full_span : Span?
+  prop_slots : Array[PropSlot]
+  body : Array[CstElement]
+  clocks : Array[ClockRecord]
+  location : HeadingLocation
+  level : Int32
+  todo : String?
+  todo_state : TodoState?
+  priority : Priority?
+  raw_title : String
+  title : Array[Inline]
+  own_tags : Array[String]
+  effective_tags : Array[String]
+  tag_sources : Array[(String, TagOrigin)]
+  is_commented : Bool
+  is_archived : Bool
+  id : String?
+  custom_id : String?
+  path : Array[String]
+  has_repeater : Bool
+  has_logbook : Bool
+}
+
+///|
+/// Byte-exact lossless Concrete Syntax Tree (CST) and single source of truth
+/// for all parsing, analysis, querying, diffing, surgical editing, and rendering.
+#derive(Eq, Debug)
+pub(all) struct CstDoc {
+  buf : SourceBuf
+  workflow : WorkflowConfig
+  workflow_lines : Array[(String, Int32)]
+  file_properties : Array[PropSlot]
+  file_tags : Array[String]
+  filetag_lines : Array[(String, Int32)]
+  preamble : Array[CstElement]
+  sections : Array[CstSection]
+  links : Array[OrgLink]
+  diagnostics : Array[Diagnostic]
+}
+
+///|
+/// Unified analysis view bundling the lossless `CstDoc`, compatible `OrgDocument`
+/// AST, and convenient top-level metadata fields.
+#derive(Eq, Debug)
+pub(all) struct Analysis {
+  source : String
+  cst : CstDoc
+  document : OrgDocument
+  line_index : LineIndex
+  workflow : WorkflowConfig
+  workflow_lines : Array[(String, Int32)]
+  file_properties : Array[PropSlot]
+  file_tags : Array[String]
+  filetag_lines : Array[(String, Int32)]
+  headings : Array[CstSection]
+  links : Array[OrgLink]
+  diagnostics : Array[Diagnostic]
+  source_hash : String
+}
+
+///|
+fn write_cst_element_source(
+  src : String,
+  el : CstElement,
+  sb : StringBuilder,
+) -> Unit {
+  match el.kind {
+    Quote(open_span~, children~, close_span~, ..) => {
+      for ak in el.affiliated {
+        if ak.full_span.end > ak.full_span.start {
+          sb.write_string(
+            slice_range(src, ak.full_span.start, ak.full_span.end),
+          )
+        }
+      }
+      if open_span.end > open_span.start {
+        sb.write_string(slice_range(src, open_span.start, open_span.end))
+      }
+      for child in children {
+        write_cst_element_source(src, child, sb)
+      }
+      match close_span {
+        Some(cs) =>
+          if cs.end > cs.start {
+            sb.write_string(slice_range(src, cs.start, cs.end))
+          }
+        None => ()
+      }
+    }
+    Special(open_span~, children~, close_span~, ..) => {
+      for ak in el.affiliated {
+        if ak.full_span.end > ak.full_span.start {
+          sb.write_string(
+            slice_range(src, ak.full_span.start, ak.full_span.end),
+          )
+        }
+      }
+      if open_span.end > open_span.start {
+        sb.write_string(slice_range(src, open_span.start, open_span.end))
+      }
+      for child in children {
+        write_cst_element_source(src, child, sb)
+      }
+      if close_span.end > close_span.start {
+        sb.write_string(slice_range(src, close_span.start, close_span.end))
+      }
+    }
+    _ =>
+      if el.full_span.end > el.full_span.start {
+        sb.write_string(slice_range(src, el.full_span.start, el.full_span.end))
+      }
+  }
+}
+
+///|
+/// Reconstructs the exact original source string from the lossless CST.
+/// Satisfies `parse_cst(src).to_source() == src` for every input string.
+pub fn CstDoc::to_source(self : CstDoc) -> String {
+  let src = self.buf.source
+  let sb = StringBuilder()
+  for el in self.preamble {
+    write_cst_element_source(src, el, sb)
+  }
+  for sec in self.sections {
+    sb.write_string(
+      slice_range(src, sec.headline_full_span.start, sec.headline_full_span.end),
+    )
+    match sec.planning_full_span {
+      Some(sp) => sb.write_string(slice_range(src, sp.start, sp.end))
+      None => ()
+    }
+    match sec.prop_drawer_full_span {
+      Some(sp) => sb.write_string(slice_range(src, sp.start, sp.end))
+      None => ()
+    }
+    for el in sec.body {
+      write_cst_element_source(src, el, sb)
+    }
+  }
+  sb.to_string()
 }

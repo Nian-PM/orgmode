@@ -1,0 +1,89 @@
+// Generated file, DON'T EDIT IT
+package "Nian-PM/orgmode/query"
+
+import {
+  "Nian-PM/orgmode",
+  "Nian-PM/orgmode/calendar",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn query_headings(@orgmode.Analysis, Predicate, include_commented? : Bool, include_archived? : Bool) -> QueryReport
+
+pub fn query_report_to_json(QueryReport) -> @json.Json
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct Evidence {
+  kind : String
+  line : Int32
+  detail : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Predicate {
+  Open
+  Done
+  Todo(String)
+  Tag(String)
+  OwnTag(String)
+  Priority(@orgmode.Priority)
+  Property(String, String)
+  HasProperty(String)
+  Level(Int32)
+  LevelAtMost(Int32)
+  LevelAtLeast(Int32)
+  TitleContains(String)
+  DeadlineBefore(@calendar.Date)
+  DeadlineOnOrBefore(@calendar.Date)
+  ScheduledBetween(@calendar.Date, @calendar.Date)
+  Overdue(@calendar.Date)
+  DueSoon(@calendar.Date, Int32)
+  HasPlanning
+  Archived
+  Commented
+  HasId
+  LinksToId(String)
+  Ancestor(Predicate)
+  Descendant(Predicate)
+  All(Array[Predicate])
+  Any(Array[Predicate])
+  Not(Predicate)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct QueryMatch {
+  heading_index : Int32
+  level : Int32
+  title : String
+  todo : String?
+  todo_state : @orgmode.TodoState?
+  priority : @orgmode.Priority?
+  line : Int32
+  evidence : Array[Evidence]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct QueryReport {
+  schema_version : String
+  source_hash : String
+  matches : Array[QueryMatch]
+  unknowns : Array[QueryMatch]
+  total_headings : Int32
+  excluded_commented : Int32
+  excluded_archived : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TruthVal {
+  Match
+  NoMatch
+  Unknown
+}
+
+// Type aliases
+
+// Traits

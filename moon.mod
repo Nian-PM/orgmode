@@ -1,6 +1,6 @@
 name = "Nian-PM/orgmode"
 
-version = "0.1.1"
+version = "0.2.0"
 
 readme = "README.mbt.md"
 
@@ -12,7 +12,13 @@ keywords = [
   "org-mode",
   "orgmode",
   "parser",
+  "cst",
   "ast",
+  "agenda",
+  "calendar",
+  "query",
+  "diff",
+  "edit",
   "markdown",
   "html",
   "emacs",
@@ -20,4 +26,4 @@ keywords = [
 
 preferred_target = "wasm"
 
-description = "Zero-dependency Emacs Org-mode parser, AST, agenda query engine, and Markdown/HTML/Org renderer for MoonBit"
+description = "Zero-dependency, single-pass UTF-16 lossless CST Emacs Org-mode parser, semantic analyzer, calendar/clock engine, explainable query engine, semantic diff, guarded surgical editor, and Markdown/HTML/Org/JSON renderer for MoonBit"

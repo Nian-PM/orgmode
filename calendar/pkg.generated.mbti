@@ -1,0 +1,124 @@
+// Generated file, DON'T EDIT IT
+package "Nian-PM/orgmode/calendar"
+
+import {
+  "Nian-PM/orgmode",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn add_days(Date, Int32) -> Date?
+
+pub fn add_months_clamped(Date, Int32) -> Date?
+
+pub fn advance_after_completion(@orgmode.Timestamp, Date) -> @orgmode.Timestamp?
+
+pub fn advance_once(@orgmode.Timestamp) -> @orgmode.Timestamp?
+
+pub fn compare_dates(Date, Date) -> Int32
+
+pub fn date_from_timestamp(@orgmode.Timestamp) -> Date?
+
+pub fn days_between(Date, Date) -> Int32
+
+pub fn days_in_month(Int32, Int32) -> Int32
+
+pub fn evaluate_planning(@orgmode.Planning, Date, default_warning_days? : Int32) -> DueStatus
+
+pub fn extract_clock_report(String) -> ClockReport
+
+pub fn extract_clock_report_cst(@orgmode.CstDoc) -> ClockReport
+
+pub fn format_iso(Date) -> String
+
+pub fn format_minutes_hm(Int64) -> String
+
+pub fn from_epoch_days(Int32) -> Date
+
+pub fn is_leap_year(Int32) -> Bool
+
+pub fn is_valid_date(Int32, Int32, Int32) -> Bool
+
+pub fn make_date(Int32, Int32, Int32) -> Date?
+
+pub fn occurrences_in_range(@orgmode.Timestamp, Date, Date, max_count? : Int32) -> Array[Occurrence]
+
+pub fn parse_iso(String) -> Date?
+
+pub fn render_clocktable_markdown(ClockReport) -> String
+
+pub fn to_epoch_days(Date) -> Int32
+
+pub fn weekday(Date) -> Weekday
+
+pub fn weekday_name(Weekday) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct ClockReport {
+  total_minutes : Int64
+  open_clocks : Int32
+  mismatch_count : Int32
+  headings : Array[HeadingClockSummary]
+}
+pub impl @json.ToJson for ClockReport
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Date {
+  year : Int32
+  month : Int32
+  day : Int32
+}
+pub impl @json.ToJson for Date
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DueStatus {
+  Overdue(Int32)
+  DueToday
+  DueSoon(Int32)
+  ScheduledToday
+  ScheduledPast(Int32)
+  Upcoming(Int32)
+  Closed
+  Unscheduled
+}
+pub impl @json.ToJson for DueStatus
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HeadingClockSummary {
+  level : Int32
+  title : String
+  own_minutes : Int64
+  subtree_minutes : Int64
+  entries : Array[@orgmode.ClockRecord]
+  open_clocks : Int32
+  mismatch_count : Int32
+}
+pub impl @json.ToJson for HeadingClockSummary
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Occurrence {
+  date : Date
+  timestamp : @orgmode.Timestamp
+  is_projected_restart : Bool
+}
+pub impl @json.ToJson for Occurrence
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Weekday {
+  Mon
+  Tue
+  Wed
+  Thu
+  Fri
+  Sat
+  Sun
+}
+pub impl @json.ToJson for Weekday
+
+// Type aliases
+
+// Traits

@@ -1,0 +1,87 @@
+// Generated file, DON'T EDIT IT
+package "Nian-PM/orgmode/edit"
+
+import {
+  "Nian-PM/orgmode",
+  "Nian-PM/orgmode/diff",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn apply_checked(String, EditPlan) -> Result[EditResult, EditError]
+
+pub fn edit_error_to_json(EditError) -> @json.Json
+
+pub fn edit_plan_to_json(EditPlan) -> @json.Json
+
+pub fn edit_result_to_json(EditResult) -> @json.Json
+
+pub fn plan_edit(@orgmode.Analysis, TargetRef, EditOp, allow_force? : Bool) -> Result[EditPlan, EditError]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum EditError {
+  TargetNotFound(String)
+  AmbiguousTarget(String)
+  StaleSnapshot(expected~ : String, actual~ : String)
+  UnknownTodoKeyword(String)
+  UnsupportedRepeater(String)
+  LogbookSideEffect(String)
+  InvalidTag(String)
+  InvalidPropertyKey(String)
+  InvalidValue(String)
+  OverlappingEdits
+  SpanOutOfBounds
+  PostEditVerificationFailed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum EditOp {
+  SetTodo(String)
+  ClearTodo
+  SetPriority(@orgmode.Priority?)
+  AddTag(String)
+  RemoveTag(String)
+  SetProperty(String, String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct EditPlan {
+  expected_source_hash : String
+  target_heading_index : Int32
+  target_line : Int32
+  edits : Array[TextEdit]
+  summary : String
+  // private fields
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct EditResult {
+  new_source : String
+  before_hash : String
+  after_hash : String
+  diff : @diff.SemanticDiff
+  unchanged_prefix_len : Int32
+  unchanged_suffix_len : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TargetRef {
+  ById(String)
+  ByCustomId(String)
+  ByHeadingIndex(Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct TextEdit {
+  span : @orgmode.Span
+  replacement : String
+  description : String
+}
+
+// Type aliases
+
+// Traits

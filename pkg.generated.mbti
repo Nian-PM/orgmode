@@ -3,10 +3,37 @@ package "Nian-PM/orgmode"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
 }
 
 // Values
+pub fn analysis_to_json(Analysis) -> @json.Json
+
+pub fn analyze(String) -> Analysis
+
+pub fn build_line_index(String) -> LineIndex
+
+pub fn build_source_buf(String) -> SourceBuf
+
+pub fn classify_todo(WorkflowConfig, String) -> TodoState
+
+pub fn compute_source_hash(String) -> String
+
+pub fn contains_ascii_ci(String, String) -> Bool
+
+pub fn cst_to_document(CstDoc) -> OrgDocument
+
+pub fn cst_to_json(CstDoc) -> @json.Json
+
+pub fn days_in_month(Int32, Int32) -> Int32
+
 pub fn default_todo_keywords() -> Array[String]
+
+pub fn default_workflow_config() -> WorkflowConfig
+
+pub fn document_to_json(OrgDocument) -> @json.Json
+
+pub fn export_agent_json(String) -> String
 
 pub fn extract_agenda(OrgDocument, inherit_tags? : Bool) -> Array[AgendaItem]
 
@@ -30,9 +57,23 @@ pub fn get_property(Heading, String) -> String?
 
 pub fn inlines_to_plain_text(Array[Inline]) -> String
 
+pub fn is_affiliated_keyword(String) -> Bool
+
+pub fn is_comment_heading(Heading) -> Bool
+
+pub fn is_document_keyword(String) -> Bool
+
+pub fn is_valid_tag_char(Char) -> Bool
+
+pub fn is_valid_utf16_boundary(String, Int32) -> Bool
+
+pub fn opt_string_to_json(String?) -> @json.Json
+
 pub fn parse(String) -> OrgDocument
 
 pub fn parse_blocks(Array[String]) -> Array[Block]
+
+pub fn parse_cst(String) -> CstDoc
 
 pub fn parse_heading_line(String, todo_keywords? : Array[String]) -> HeadingHeader?
 
@@ -50,13 +91,39 @@ pub fn parse_table_row(String) -> TableRow?
 
 pub fn parse_timestamp(String) -> Timestamp?
 
+pub fn parse_uint32_ascii(String, Int32, Int32) -> Int32?
+
+pub fn parse_workflow_line(String) -> WorkflowConfig
+
+pub fn planning_to_json(Planning) -> @json.Json
+
 pub fn render_html(OrgDocument) -> String
 
 pub fn render_markdown(OrgDocument) -> String
 
+pub fn slice_source(String, Span) -> String
+
+pub fn timestamp_to_json(Timestamp) -> @json.Json
+
+pub fn to_upper_ascii(String) -> String
+
+pub fn trim_ascii(String) -> String
+
+pub fn utf16_to_utf8_offset(String, Int32) -> Int32
+
+pub fn workflow_all_keywords(WorkflowConfig) -> Array[String]
+
 // Errors
 
 // Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct AffiliatedKw {
+  key : String
+  value : String
+  line_span : Span
+  full_span : Span
+}
+
 #derive(Eq, @debug.Debug)
 pub(all) struct AgendaItem {
   level : Int32
@@ -66,6 +133,23 @@ pub(all) struct AgendaItem {
   tags : Array[String]
   planning : Planning?
   path : Array[String]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Analysis {
+  source : String
+  cst : CstDoc
+  document : OrgDocument
+  line_index : LineIndex
+  workflow : WorkflowConfig
+  workflow_lines : Array[(String, Int32)]
+  file_properties : Array[PropSlot]
+  file_tags : Array[String]
+  filetag_lines : Array[(String, Int32)]
+  headings : Array[CstSection]
+  links : Array[OrgLink]
+  diagnostics : Array[Diagnostic]
+  source_hash : String
 }
 
 #derive(Eq, @debug.Debug)
@@ -79,6 +163,12 @@ pub(all) enum Block {
   HorizontalRule
   Keyword(key~ : String, value~ : String)
   Comment(String)
+  CommentBlock(String)
+  VerseBlock(String)
+  ExportBlock(backend~ : String, content~ : String)
+  SpecialBlock(name~ : String, children~ : Array[Block])
+  PropertyDrawer(Array[(String, String)])
+  Drawer(name~ : String, content~ : String)
   FootnoteDef(label~ : String, content~ : Array[Inline])
 }
 
@@ -88,6 +178,123 @@ pub(all) enum CheckboxState {
   Checked
   Partial
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ClockRecord {
+  start : Timestamp
+  end : Timestamp?
+  declared_minutes : Int64?
+  computed_minutes : Int64?
+  mismatch : Bool
+  span : Span
+  line : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CstDoc {
+  buf : SourceBuf
+  workflow : WorkflowConfig
+  workflow_lines : Array[(String, Int32)]
+  file_properties : Array[PropSlot]
+  file_tags : Array[String]
+  filetag_lines : Array[(String, Int32)]
+  preamble : Array[CstElement]
+  sections : Array[CstSection]
+  links : Array[OrgLink]
+  diagnostics : Array[Diagnostic]
+}
+pub fn CstDoc::to_source(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CstElement {
+  full_span : Span
+  affiliated : Array[AffiliatedKw]
+  kind : CstElementKind
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CstElementKind {
+  BlankLines
+  Paragraph(Array[Inline])
+  Src(language~ : String, args~ : String, body_span~ : Span, closed~ : Bool)
+  Example(body_span~ : Span, closed~ : Bool)
+  CommentBlk(body_span~ : Span, closed~ : Bool)
+  Verse(body_span~ : Span, closed~ : Bool)
+  Export(backend~ : String, body_span~ : Span, closed~ : Bool)
+  Quote(open_span~ : Span, children~ : Array[CstElement], close_span~ : Span?, closed~ : Bool)
+  Special(name~ : String, open_span~ : Span, children~ : Array[CstElement], close_span~ : Span)
+  PropertyDrawer(Array[PropSlot])
+  Drawer(name~ : String, body_span~ : Span, clocks~ : Array[ClockRecord])
+  Clock(ClockRecord)
+  Table(rows~ : Array[TableRow], has_repeater~ : Bool)
+  List(ordered~ : Bool, items~ : Array[ListItem])
+  HorizontalRule
+  Keyword(key~ : String, value~ : String)
+  CommentLine(String)
+  FootnoteDef(label~ : String, content~ : Array[Inline])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CstSection {
+  index : Int32
+  parent_index : Int32?
+  headline_full_span : Span
+  planning_full_span : Span?
+  planning_slots : Array[PlanningSlot]
+  planning : Planning?
+  invalid_planning_line : Int32?
+  prop_drawer_full_span : Span?
+  prop_slots : Array[PropSlot]
+  body : Array[CstElement]
+  clocks : Array[ClockRecord]
+  location : HeadingLocation
+  level : Int32
+  todo : String?
+  todo_state : TodoState?
+  priority : Priority?
+  raw_title : String
+  title : Array[Inline]
+  own_tags : Array[String]
+  effective_tags : Array[String]
+  tag_sources : Array[(String, TagOrigin)]
+  is_commented : Bool
+  is_archived : Bool
+  id : String?
+  custom_id : String?
+  path : Array[String]
+  has_repeater : Bool
+  has_logbook : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Diagnostic {
+  severity : DiagnosticSeverity
+  code : DiagnosticCode
+  message : String
+  span : Span
+  line : Int32
+}
+pub impl @json.ToJson for Diagnostic
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiagnosticCode {
+  UnclosedBlock
+  MalformedPropertyDrawer
+  DuplicateId
+  InvalidTimestamp
+  WorkflowConflict
+  EmptyHeadingTitle
+  ClockMismatch
+}
+pub impl @json.ToJson for DiagnosticCode
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DiagnosticSeverity {
+  Error
+  Warning
+  Info
+}
+pub impl @json.ToJson for DiagnosticSeverity
 
 #derive(Eq, @debug.Debug)
 pub(all) struct Heading {
@@ -114,6 +321,20 @@ pub(all) struct HeadingHeader {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct HeadingLocation {
+  full_span : Span
+  headline_span : Span
+  stars_span : Span
+  todo_span : Span?
+  priority_span : Span?
+  title_span : Span
+  tags_span : Span?
+  planning_span : Span?
+  properties_span : Span?
+  line : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Inline {
   Text(String)
   Bold(Array[Inline])
@@ -128,10 +349,32 @@ pub(all) enum Inline {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct LineIndex {
+  source_length : Int32
+  line_starts : Array[Int32]
+  line_ends : Array[Int32]
+}
+pub fn LineIndex::line_count(Self) -> Int32
+pub fn LineIndex::line_full_span(Self, Int32) -> Span?
+pub fn LineIndex::line_span(Self, Int32) -> Span?
+pub fn LineIndex::offset_to_position(Self, Int32) -> Position
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LinkKind {
+  Id(String)
+  CustomId(String)
+  File(String)
+  External(String)
+  Internal(String)
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ListItem {
   bullet : String
   checkbox : CheckboxState?
+  term : Array[Inline]?
   content : Array[Inline]
+  children : Array[Block]
 }
 
 #derive(Eq, @debug.Debug)
@@ -145,6 +388,15 @@ pub(all) struct OrgDocument {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct OrgLink {
+  target : String
+  description : String?
+  kind : LinkKind
+  line : Int32
+  heading_index : Int32?
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct Planning {
   scheduled : Timestamp?
   deadline : Timestamp?
@@ -152,10 +404,43 @@ pub(all) struct Planning {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) enum PlanningKind {
+  Scheduled
+  Deadline
+  Closed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PlanningSlot {
+  kind : PlanningKind
+  kw_span : Span
+  ts_span : Span
+  timestamp : Timestamp
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Position {
+  line : Int32
+  column : Int32
+}
+pub impl @json.ToJson for Position
+
+#derive(Eq, @debug.Debug)
 pub(all) enum Priority {
   A
   B
   C
+}
+pub impl @json.ToJson for Priority
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PropSlot {
+  key : String
+  value : String
+  key_span : Span
+  value_span : Span
+  full_span : Span
+  line : Int32
 }
 
 #derive(Eq, @debug.Debug)
@@ -173,10 +458,32 @@ pub(all) enum RepeaterKind {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct SourceBuf {
+  source : String
+  lines : LineIndex
+  source_hash : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Span {
+  start : Int32
+  end : Int32
+}
+pub impl @json.ToJson for Span
+
+#derive(Eq, @debug.Debug)
 pub(all) enum TableRow {
   Cells(Array[String])
   Separator
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TagOrigin {
+  Own
+  Inherited(Int32)
+  FileTag
+}
+pub impl @json.ToJson for TagOrigin
 
 #derive(Eq, @debug.Debug)
 pub(all) enum TimeUnit {
@@ -207,6 +514,21 @@ pub(all) struct TocEntry {
   todo : String?
   tags : Array[String]
 }
+
+#derive(Eq, @debug.Debug)
+pub(all) enum TodoState {
+  Open
+  Done
+  Unconfigured
+}
+pub impl @json.ToJson for TodoState
+
+#derive(Eq, @debug.Debug)
+pub(all) struct WorkflowConfig {
+  active : Array[String]
+  done : Array[String]
+}
+pub impl @json.ToJson for WorkflowConfig
 
 // Type aliases
 

@@ -1,86 +1,118 @@
 ///|
-fn is_pre_emphasis_boundary(c : Char) -> Bool {
-  c == ' ' ||
-  c == '\t' ||
-  c == '\n' ||
-  c == '-' ||
-  c == '(' ||
-  c == '{' ||
-  c == '\'' ||
-  c == '"'
+/// Maximum nesting depth for recursive Org inline emphasis (`*`, `/`, `_`, `+`).
+const MAX_INLINE_DEPTH : Int32 = 16
+
+///|
+/// Maps offsets inside a space-joined multi-line paragraph or list item back to
+/// their exact original UTF-16 source offsets and 1-based physical line numbers.
+priv struct JoinedLineMap {
+  joined_starts : Array[Int32]
+  src_starts : Array[Int32]
+  lines_1based : Array[Int32]
 }
 
 ///|
-fn is_post_emphasis_boundary(c : Char) -> Bool {
-  c == ' ' ||
-  c == '\t' ||
-  c == '\n' ||
-  c == '-' ||
-  c == '.' ||
-  c == ',' ||
-  c == ';' ||
-  c == ':' ||
-  c == '!' ||
-  c == '?' ||
-  c == '\'' ||
-  c == ')' ||
-  c == '}' ||
-  c == '[' ||
-  c == '"'
-}
-
-///|
-fn is_emphasis_marker(c : Char) -> Bool {
-  c == '*' || c == '/' || c == '_' || c == '+' || c == '~' || c == '='
-}
-
-///|
-fn push_text(nodes : Array[Inline], buf : StringBuilder) -> Unit {
-  let s = buf.to_string()
-  if s.length() > 0 {
-    nodes.push(Text(s))
-    buf.reset()
+fn map_joined_pos(
+  lmap : JoinedLineMap?,
+  pos : Int32,
+  fallback_line : Int32,
+) -> (Int32, Int32) {
+  match lmap {
+    None => (pos, fallback_line)
+    Some(m) => {
+      let mut idx = 0
+      for k = 1; k < m.joined_starts.length(); k = k + 1 {
+        if m.joined_starts[k] <= pos {
+          idx = k
+        } else {
+          break
+        }
+      }
+      (m.src_starts[idx] + (pos - m.joined_starts[idx]), m.lines_1based[idx])
+    }
   }
 }
 
 ///|
-fn emphasis_marker_index(c : Char) -> Int32 {
-  match c {
-    '*' => 0
-    '/' => 1
-    '_' => 2
-    '+' => 3
-    '~' => 4
-    '=' => 5
+fn is_pre_emphasis_cu(cu : Int32) -> Bool {
+  cu == 32 ||
+  cu == 9 ||
+  cu == 10 ||
+  cu == 45 ||
+  cu == 40 ||
+  cu == 123 ||
+  cu == 39 ||
+  cu == 34
+}
+
+///|
+fn is_post_emphasis_cu(cu : Int32) -> Bool {
+  cu == 32 ||
+  cu == 9 ||
+  cu == 10 ||
+  cu == 45 ||
+  cu == 46 ||
+  cu == 44 ||
+  cu == 59 ||
+  cu == 58 ||
+  cu == 33 ||
+  cu == 63 ||
+  cu == 39 ||
+  cu == 41 ||
+  cu == 125 ||
+  cu == 91 ||
+  cu == 34
+}
+
+///|
+fn emphasis_marker_idx(cu : Int32) -> Int32 {
+  match cu {
+    42 => 0 // '*'
+    47 => 1 // '/'
+    95 => 2 // '_'
+    43 => 3 // '+'
+    126 => 4 // '~'
+    61 => 5 // '='
     _ => -1
   }
 }
 
 ///|
-/// Finds matching closing emphasis marker according to Org syntax rules,
-/// using `exhausted` to guarantee O(n) worst-case complexity on inputs like `*a *a *a ...`.
-fn find_emphasis_close(
-  cs : Array[Char],
+fn flush_text_slice(
+  nodes : Array[Inline],
+  s : String,
+  run_start : Int32,
+  run_end : Int32,
+) -> Unit {
+  if run_end > run_start {
+    nodes.push(Text(slice_range(s, run_start, run_end)))
+  }
+}
+
+///|
+/// Finds matching closing emphasis marker in `s[start..hi]` using `exhausted`
+/// flags to guarantee strict O(n) worst-case time.
+fn find_emphasis_close_span(
+  s : String,
   start : Int32,
-  marker : Char,
+  hi : Int32,
+  marker_cu : Int32,
   exhausted : Array[Bool],
+  allow_pipe_post~ : Bool = false,
 ) -> Int32? {
-  let idx = emphasis_marker_index(marker)
+  let idx = emphasis_marker_idx(marker_cu)
   if idx >= 0 && exhausted[idx] {
     return None
   }
-  let n = cs.length()
-  if start + 2 >= n {
-    return None
-  }
-  if is_hspace(cs[start + 1]) {
+  if start + 2 >= hi || is_hspace_cu(cu_at(s, start + 1)) {
     return None
   }
   let mut i = start + 2
-  while i < n {
-    if cs[i] == marker && !is_hspace(cs[i - 1]) {
-      let post_ok = i + 1 == n || is_post_emphasis_boundary(cs[i + 1])
-      if post_ok {
+  while i < hi {
+    if cu_at(s, i) == marker_cu && !is_hspace_cu(cu_at(s, i - 1)) {
+      if i + 1 == hi ||
+        is_post_emphasis_cu(cu_at(s, i + 1)) ||
+        (allow_pipe_post && cu_at(s, i + 1) == 124) {
         return Some(i)
       }
     }
@@ -93,69 +125,120 @@ fn find_emphasis_close(
 }
 
 ///|
-/// Unescapes `\[`, `\]`, and `\\` inside Org link targets.
-fn unescape_link_target(raw : String) -> String {
-  let cs = chars_of(raw)
-  let sb = StringBuilder()
-  let mut i = 0
-  while i < cs.length() {
-    if cs[i] == '\\' &&
-      i + 1 < cs.length() &&
-      (cs[i + 1] == '[' || cs[i + 1] == ']' || cs[i + 1] == '\\') {
-      sb.write_char(cs[i + 1])
-      i = i + 2
-    } else {
-      sb.write_char(cs[i])
-      i = i + 1
+/// Unescapes `\[`, `\]`, and `\\` inside Org link targets without intermediate arrays.
+fn unescape_link_target_span(s : String, lo : Int32, hi : Int32) -> String {
+  let mut has_escape = false
+  for i = lo; i + 1 < hi; i = i + 1 {
+    if cu_at(s, i) == 92 {
+      let nxt = cu_at(s, i + 1)
+      if nxt == 91 || nxt == 93 || nxt == 92 {
+        has_escape = true
+        break
+      }
     }
+  }
+  if !has_escape {
+    return slice_range(s, lo, hi)
+  }
+  let sb = StringBuilder()
+  let mut i = lo
+  while i < hi {
+    let cu = cu_at(s, i)
+    if cu == 92 && i + 1 < hi {
+      let nxt = cu_at(s, i + 1)
+      if nxt == 91 || nxt == 93 || nxt == 92 {
+        sb.write_char(nxt.unsafe_to_char())
+        i = i + 2
+        continue
+      }
+    }
+    let (cp, w) = decode_utf16_at(s, i, hi)
+    if cp >= 0xD800 && cp <= 0xDFFF {
+      sb.write_char('\u{FFFD}')
+    } else {
+      sb.write_char(cp.unsafe_to_char())
+    }
+    i = i + w
   }
   sb.to_string()
 }
 
 ///|
-/// Attempts to parse an Org link `[[target][desc]]` or `[[target]]` at `pos`.
-/// Supports escaped `\]` in target and avoids nested `[[` rescanning for O(n) worst-case.
-fn try_parse_link(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
-  let n = cs.length()
-  if pos + 4 >= n || cs[pos] != '[' || cs[pos + 1] != '[' {
+fn classify_link_kind(target : String) -> LinkKind {
+  let t = trim_str(target)
+  let len = t.length()
+  if starts_with_ci(t, 0, len, "ID:") {
+    return LinkKind::Id(trim_str(slice_range(t, 3, len)))
+  }
+  if len > 0 && cu_at(t, 0) == 35 {
+    return LinkKind::CustomId(slice_range(t, 1, len))
+  }
+  if starts_with_ci(t, 0, len, "FILE:") {
+    return LinkKind::File(slice_range(t, 5, len))
+  }
+  if starts_with_ci(t, 0, len, "HTTP://") ||
+    starts_with_ci(t, 0, len, "HTTPS://") ||
+    starts_with_ci(t, 0, len, "MAILTO:") {
+    return LinkKind::External(t)
+  }
+  if len > 0 && (cu_at(t, 0) == 46 || cu_at(t, 0) == 47) {
+    return LinkKind::File(t)
+  }
+  LinkKind::Internal(t)
+}
+
+///|
+fn try_parse_link_span(s : String, pos : Int32, hi : Int32) -> (Inline, Int32)? {
+  if pos + 4 >= hi || cu_at(s, pos) != 91 || cu_at(s, pos + 1) != 91 {
     return None
   }
-  // Scan target; bail immediately on unescaped nested `[` or `]` without closing
   let mut i = pos + 2
-  while i < n {
-    if cs[i] == '\\' && i + 1 < n {
+  while i < hi {
+    let cu = cu_at(s, i)
+    if cu == 92 && i + 1 < hi {
       i = i + 2
       continue
     }
-    if cs[i] == '[' {
+    if cu == 91 {
       return None
     }
-    if cs[i] == ']' {
+    if cu == 93 {
       break
     }
     i = i + 1
   }
-  if i + 1 >= n || cs[i] != ']' {
+  if i + 1 >= hi || cu_at(s, i) != 93 {
     return None
   }
-  let raw_target = slice_str(cs, pos + 2, i)
-  let target = unescape_link_target(raw_target)
+  let target = unescape_link_target_span(s, pos + 2, i)
   if target.length() == 0 {
     return None
   }
-  if cs[i + 1] == ']' {
+  if cu_at(s, i + 1) == 93 {
     return Some((Link(target~, description=None), i + 2))
   }
-  if cs[i + 1] == '[' {
+  if cu_at(s, i + 1) == 91 {
     let desc_start = i + 2
     let mut j = desc_start
-    while j + 1 < n {
-      if cs[j] == '[' {
-        return None
+    let mut bracket_depth = 0
+    while j + 1 < hi {
+      let cu = cu_at(s, j)
+      if cu == 91 {
+        if cu_at(s, j + 1) == 91 {
+          return None
+        }
+        bracket_depth = bracket_depth + 1
+        j = j + 1
+        continue
       }
-      if cs[j] == ']' && cs[j + 1] == ']' {
-        let desc = slice_str(cs, desc_start, j)
-        return Some((Link(target~, description=Some(desc)), j + 2))
+      if cu == 93 {
+        if bracket_depth == 0 && cu_at(s, j + 1) == 93 {
+          let desc = slice_range(s, desc_start, j)
+          return Some((Link(target~, description=Some(desc)), j + 2))
+        }
+        if bracket_depth > 0 {
+          bracket_depth = bracket_depth - 1
+        }
       }
       j = j + 1
     }
@@ -164,152 +247,304 @@ fn try_parse_link(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
 }
 
 ///|
-/// Attempts to parse a footnote reference `[fn:label]` at `pos`.
-fn try_parse_footnote_ref(cs : Array[Char], pos : Int32) -> (Inline, Int32)? {
-  let n = cs.length()
-  if pos + 5 >= n ||
-    cs[pos] != '[' ||
-    cs[pos + 1] != 'f' ||
-    cs[pos + 2] != 'n' ||
-    cs[pos + 3] != ':' {
+fn try_parse_footnote_ref_span(
+  s : String,
+  pos : Int32,
+  hi : Int32,
+) -> (Inline, Int32)? {
+  if pos + 5 >= hi ||
+    cu_at(s, pos) != 91 ||
+    cu_at(s, pos + 1) != 102 ||
+    cu_at(s, pos + 2) != 110 ||
+    cu_at(s, pos + 3) != 58 {
     return None
   }
   let mut i = pos + 4
-  while i < n && cs[i] != ']' && cs[i] != '[' && !is_hspace(cs[i]) {
+  while i < hi {
+    let cu = cu_at(s, i)
+    if cu == 93 || cu == 91 || is_hspace_cu(cu) {
+      break
+    }
     i = i + 1
   }
-  if i < n && cs[i] == ']' && i > pos + 4 {
-    let label = slice_str(cs, pos + 4, i)
-    return Some((FootnoteRef(label), i + 1))
+  if i < hi && cu_at(s, i) == 93 && i > pos + 4 {
+    return Some((FootnoteRef(slice_range(s, pos + 4, i)), i + 1))
   }
   None
 }
 
 ///|
-/// O(1) prefix check for `<YYYY-MM-DD` or `[YYYY-MM-DD` to prevent O(n^2) scans
-/// on pathological inputs like 100k consecutive `[` characters.
-fn has_timestamp_date_prefix(cs : Array[Char], pos : Int32) -> Bool {
-  if pos + 11 >= cs.length() {
+fn has_ts_date_prefix_span(s : String, pos : Int32, hi : Int32) -> Bool {
+  if pos + 11 >= hi {
     return false
   }
-  is_digit(cs[pos + 1]) &&
-  is_digit(cs[pos + 2]) &&
-  is_digit(cs[pos + 3]) &&
-  is_digit(cs[pos + 4]) &&
-  cs[pos + 5] == '-' &&
-  is_digit(cs[pos + 6]) &&
-  is_digit(cs[pos + 7]) &&
-  cs[pos + 8] == '-' &&
-  is_digit(cs[pos + 9]) &&
-  is_digit(cs[pos + 10])
+  is_digit_cu(cu_at(s, pos + 1)) &&
+  is_digit_cu(cu_at(s, pos + 2)) &&
+  is_digit_cu(cu_at(s, pos + 3)) &&
+  is_digit_cu(cu_at(s, pos + 4)) &&
+  cu_at(s, pos + 5) == 45 &&
+  is_digit_cu(cu_at(s, pos + 6)) &&
+  is_digit_cu(cu_at(s, pos + 7)) &&
+  cu_at(s, pos + 8) == 45 &&
+  is_digit_cu(cu_at(s, pos + 9)) &&
+  is_digit_cu(cu_at(s, pos + 10))
 }
 
 ///|
-/// Attempts to parse an inline active `<...>` or inactive `[...]` timestamp at `pos`.
-fn try_parse_inline_timestamp(
-  cs : Array[Char],
+fn try_parse_inline_ts_span(
+  s : String,
   pos : Int32,
+  hi : Int32,
+  ts_exhausted : Array[Bool],
+  line_1based : Int32,
+  diags : Array[Diagnostic]?,
+  lmap : JoinedLineMap?,
 ) -> (Inline, Int32)? {
-  if !has_timestamp_date_prefix(cs, pos) {
+  if !has_ts_date_prefix_span(s, pos, hi) {
     return None
   }
-  let n = cs.length()
-  let open = cs[pos]
-  let close = if open == '<' {
-    '>'
-  } else if open == '[' {
-    ']'
+  let open = cu_at(s, pos)
+  let (close, ex_idx) = if open == 60 {
+    (62, 0)
+  } else if open == 91 {
+    (93, 1)
   } else {
     return None
   }
-  // Org timestamps are bounded in length; cap scan to 64 chars
-  let limit = if pos + 64 < n { pos + 64 } else { n }
-  let mut i = pos + 11
-  while i < limit && cs[i] != close {
-    i = i + 1
-  }
-  if i >= limit || cs[i] != close {
+  if ts_exhausted[ex_idx] {
     return None
   }
-  let candidate = slice_str(cs, pos, i + 1)
-  match parse_timestamp(candidate) {
+  let after_date = cu_at(s, pos + 11)
+  let looks_like_ts = after_date == close || is_hspace_cu(after_date)
+  let mut i = pos + 11
+  while i < hi {
+    let cu = cu_at(s, i)
+    if cu == close {
+      break
+    }
+    if cu == 60 || cu == 91 || cu == 10 || cu == 13 {
+      match diags {
+        Some(ds) if looks_like_ts => {
+          let (s_start, s_line) = map_joined_pos(lmap, pos, line_1based)
+          let (s_end, _) = map_joined_pos(lmap, i, line_1based)
+          ds.push(Diagnostic::{
+            severity: DiagnosticSeverity::Error,
+            code: DiagnosticCode::InvalidTimestamp,
+            message: "Unclosed Org timestamp",
+            span: Span::{ start: s_start, end: s_end, },
+            line: s_line,
+          })
+        }
+        _ => ()
+      }
+      return None
+    }
+    i = i + 1
+  }
+  if i >= hi || cu_at(s, i) != close {
+    ts_exhausted[ex_idx] = true
+    match diags {
+      Some(ds) if looks_like_ts => {
+        let (s_start, s_line) = map_joined_pos(lmap, pos, line_1based)
+        let (s_end, _) = map_joined_pos(lmap, hi, line_1based)
+        ds.push(Diagnostic::{
+          severity: DiagnosticSeverity::Error,
+          code: DiagnosticCode::InvalidTimestamp,
+          message: "Unclosed Org timestamp",
+          span: Span::{ start: s_start, end: s_end, },
+          line: s_line,
+        })
+      }
+      _ => ()
+    }
+    return None
+  }
+  match parse_timestamp_span(s, pos, i + 1) {
     Some(ts) => Some((InlineTimestamp(ts), i + 1))
-    None => None
+    None => {
+      match diags {
+        Some(ds) if looks_like_ts => {
+          let (s_start, s_line) = map_joined_pos(lmap, pos, line_1based)
+          let (s_end, _) = map_joined_pos(lmap, i + 1, line_1based)
+          ds.push(Diagnostic::{
+            severity: DiagnosticSeverity::Error,
+            code: DiagnosticCode::InvalidTimestamp,
+            message: "Invalid Org timestamp: " + slice_range(s, pos, i + 1),
+            span: Span::{ start: s_start, end: s_end, },
+            line: s_line,
+          })
+        }
+        _ => ()
+      }
+      None
+    }
   }
 }
 
 ///|
-/// Parses Org-mode inline markup into an array of `Inline` AST nodes.
-pub fn parse_inlines(input : String) -> Array[Inline] {
-  let cs = chars_of(input)
-  let n = cs.length()
+/// Zero-copy UTF-16 span inline parser bounded to `MAX_INLINE_DEPTH`.
+/// Simultaneously indexes links and (optionally) records `InvalidTimestamp` diagnostics.
+fn parse_inlines_span(
+  s : String,
+  lo : Int32,
+  hi : Int32,
+  depth : Int32,
+  line_1based : Int32,
+  heading_idx : Int32?,
+  diags : Array[Diagnostic]?,
+  links : Array[OrgLink]?,
+  lmap~ : JoinedLineMap? = None,
+) -> Array[Inline] {
+  if lo >= hi {
+    return []
+  }
+  if depth >= MAX_INLINE_DEPTH {
+    return [Text(slice_range(s, lo, hi))]
+  }
   let nodes : Array[Inline] = []
-  let buf = StringBuilder()
   let exhausted : Array[Bool] = Array::make(6, false)
-  let mut i = 0
-  while i < n {
-    let c = cs[i]
-    if c == '[' && i + 1 < n && cs[i + 1] == '[' {
-      match try_parse_link(cs, i) {
+  let ts_exhausted : Array[Bool] = [false, false]
+  let mut run_start = lo
+  let mut i = lo
+  while i < hi {
+    let cu = cu_at(s, i)
+    if cu == 91 && i + 1 < hi && cu_at(s, i + 1) == 91 {
+      match try_parse_link_span(s, i, hi) {
         Some((node, next_i)) => {
-          push_text(nodes, buf)
+          flush_text_slice(nodes, s, run_start, i)
+          match (node, links) {
+            (Link(target~, description~), Some(ls)) => {
+              let (_, link_line) = map_joined_pos(lmap, i, line_1based)
+              ls.push(OrgLink::{
+                target,
+                description,
+                kind: classify_link_kind(target),
+                line: link_line,
+                heading_index: heading_idx,
+              })
+            }
+            _ => ()
+          }
           nodes.push(node)
           i = next_i
+          run_start = i
           continue
         }
         None => ()
       }
     }
-    if c == '[' {
-      match try_parse_footnote_ref(cs, i) {
+    if cu == 91 {
+      match try_parse_footnote_ref_span(s, i, hi) {
         Some((node, next_i)) => {
-          push_text(nodes, buf)
+          flush_text_slice(nodes, s, run_start, i)
           nodes.push(node)
           i = next_i
+          run_start = i
           continue
         }
         None => ()
       }
     }
-    if c == '<' || c == '[' {
-      match try_parse_inline_timestamp(cs, i) {
+    if cu == 60 || cu == 91 {
+      match
+        try_parse_inline_ts_span(
+          s, i, hi, ts_exhausted, line_1based, diags, lmap,
+        ) {
         Some((node, next_i)) => {
-          push_text(nodes, buf)
+          flush_text_slice(nodes, s, run_start, i)
           nodes.push(node)
           i = next_i
+          run_start = i
           continue
         }
         None => ()
       }
     }
-    if is_emphasis_marker(c) {
-      let pre_ok = i == 0 || is_pre_emphasis_boundary(cs[i - 1])
+    if emphasis_marker_idx(cu) >= 0 {
+      let pre_ok = i == lo || is_pre_emphasis_cu(cu_at(s, i - 1))
       if pre_ok {
-        match find_emphasis_close(cs, i, c, exhausted) {
+        match find_emphasis_close_span(s, i, hi, cu, exhausted) {
           Some(end_i) => {
-            let inner = slice_str(cs, i + 1, end_i)
-            push_text(nodes, buf)
-            let node = match c {
-              '*' => Bold(parse_inlines(inner))
-              '/' => Italic(parse_inlines(inner))
-              '_' => Underline(parse_inlines(inner))
-              '+' => Strike(parse_inlines(inner))
-              '~' => Code(inner)
-              _ => Verbatim(inner)
+            flush_text_slice(nodes, s, run_start, i)
+            let node = match cu {
+              42 =>
+                Bold(
+                  parse_inlines_span(
+                    s,
+                    i + 1,
+                    end_i,
+                    depth + 1,
+                    line_1based,
+                    heading_idx,
+                    diags,
+                    links,
+                    lmap~,
+                  ),
+                )
+              47 =>
+                Italic(
+                  parse_inlines_span(
+                    s,
+                    i + 1,
+                    end_i,
+                    depth + 1,
+                    line_1based,
+                    heading_idx,
+                    diags,
+                    links,
+                    lmap~,
+                  ),
+                )
+              95 =>
+                Underline(
+                  parse_inlines_span(
+                    s,
+                    i + 1,
+                    end_i,
+                    depth + 1,
+                    line_1based,
+                    heading_idx,
+                    diags,
+                    links,
+                    lmap~,
+                  ),
+                )
+              43 =>
+                Strike(
+                  parse_inlines_span(
+                    s,
+                    i + 1,
+                    end_i,
+                    depth + 1,
+                    line_1based,
+                    heading_idx,
+                    diags,
+                    links,
+                    lmap~,
+                  ),
+                )
+              126 => Code(slice_range(s, i + 1, end_i))
+              _ => Verbatim(slice_range(s, i + 1, end_i))
             }
             nodes.push(node)
             i = end_i + 1
+            run_start = i
             continue
           }
           None => ()
         }
       }
     }
-    buf.write_char(c)
     i = i + 1
   }
-  push_text(nodes, buf)
+  flush_text_slice(nodes, s, run_start, hi)
   nodes
+}
+
+///|
+/// Parses Org-mode inline markup into an array of `Inline` AST nodes.
+pub fn parse_inlines(input : String) -> Array[Inline] {
+  parse_inlines_span(input, 0, input.length(), 0, 1, None, None, None)
 }
 
 ///|
@@ -319,12 +554,9 @@ pub fn inlines_to_plain_text(nodes : Array[Inline]) -> String {
   for node in nodes {
     match node {
       Text(s) => sb.write_string(s)
-      Bold(xs) => sb.write_string(inlines_to_plain_text(xs))
-      Italic(xs) => sb.write_string(inlines_to_plain_text(xs))
-      Underline(xs) => sb.write_string(inlines_to_plain_text(xs))
-      Strike(xs) => sb.write_string(inlines_to_plain_text(xs))
-      Code(s) => sb.write_string(s)
-      Verbatim(s) => sb.write_string(s)
+      Bold(xs) | Italic(xs) | Underline(xs) | Strike(xs) =>
+        sb.write_string(inlines_to_plain_text(xs))
+      Code(s) | Verbatim(s) => sb.write_string(s)
       Link(target~, description~) =>
         match description {
           Some(d) => sb.write_string(d)

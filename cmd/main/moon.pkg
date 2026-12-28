@@ -1,5 +1,11 @@
 import {
   "Nian-PM/orgmode",
+  "Nian-PM/orgmode/calendar",
+  "Nian-PM/orgmode/query",
+  "Nian-PM/orgmode/diff",
+  "Nian-PM/orgmode/edit",
+  "moonbitlang/core/env",
+  "moonbitlang/core/json",
 }
 
 pkgtype(kind: "executable")

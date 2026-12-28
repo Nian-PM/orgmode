@@ -2,6 +2,7 @@
 package "Nian-PM/orgmode/cmd/main"
 
 // Values
+pub fn run_cli(Array[String]) -> (Int32, String)
 
 // Errors
 

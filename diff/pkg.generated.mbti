@@ -1,0 +1,92 @@
+// Generated file, DON'T EDIT IT
+package "Nian-PM/orgmode/diff"
+
+import {
+  "Nian-PM/orgmode",
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub fn diff_cst(@orgmode.CstDoc, @orgmode.CstDoc) -> SemanticDiff
+
+pub fn diff_sources(String, String) -> SemanticDiff
+
+pub fn render_diff_summary(SemanticDiff) -> String
+
+pub fn semantic_diff_to_json(SemanticDiff) -> @json.Json
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) struct DiagnosticDelta {
+  added : Array[@orgmode.Diagnostic]
+  resolved : Array[@orgmode.Diagnostic]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HeadingChangeKind {
+  Added
+  Removed
+  TitleChanged(before~ : String, after~ : String)
+  HierarchyChanged(before_level~ : Int32, after_level~ : Int32, before_path~ : Array[String], after_path~ : Array[String], before_parent~ : MatchKey?, after_parent~ : MatchKey?)
+  TodoChanged(before_kw~ : String?, after_kw~ : String?, before_state~ : @orgmode.TodoState?, after_state~ : @orgmode.TodoState?)
+  PriorityChanged(before~ : @orgmode.Priority?, after~ : @orgmode.Priority?)
+  TagsChanged(added~ : Array[String], removed~ : Array[String])
+  PlanningChanged(scheduled_changed~ : Bool, deadline_changed~ : Bool, closed_changed~ : Bool)
+  PropertiesChanged(added~ : Array[(String, String)], removed~ : Array[(String, String)], updated~ : Array[(String, String, String)])
+  ArchiveChanged(before~ : Bool, after~ : Bool)
+  CommentChanged(before~ : Bool, after~ : Bool)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HeadingDiff {
+  key : MatchKey
+  title : String
+  before_line : Int32?
+  after_line : Int32?
+  changes : Array[HeadingChangeKind]
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ImpactSummary {
+  tasks_entered_open : Int32
+  tasks_left_open : Int32
+  deadlines_affected : Int32
+  tags_impacted : Int32
+  headings_added : Int32
+  headings_removed : Int32
+  diagnostics_added : Int32
+  diagnostics_resolved : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MatchKey {
+  ById(String)
+  ByCustomId(String)
+  ByPath(Array[String], String, Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct SemanticDiff {
+  before_hash : String
+  after_hash : String
+  workflow_changes : Array[WorkflowKeywordChange]
+  heading_diffs : Array[HeadingDiff]
+  diagnostics : DiagnosticDelta
+  impact : ImpactSummary
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum WorkflowKeywordChange {
+  AddedActive(String)
+  AddedDone(String)
+  Removed(String)
+  FlippedToDone(String)
+  FlippedToOpen(String)
+}
+
+// Type aliases
+
+// Traits
