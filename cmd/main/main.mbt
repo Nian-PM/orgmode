@@ -94,7 +94,7 @@ fn run_demo() -> String {
     "links_to_rel_020: " + backlinks.matches.length().to_string() + "\n",
   )
   out.write_string(
-    "agent_json_bytes: " +
+    "agent_json_utf16_units: " +
     @orgmode.export_agent_json(sample_org).length().to_string() +
     "\n",
   )
@@ -153,12 +153,12 @@ fn run_demo() -> String {
   out.write_string("=== 5. Renderers & Round-Trip ===\n")
   out.write_string("ast_round_trip: " + ast_rt.to_string() + "\n")
   out.write_string(
-    "markdown_bytes: " +
+    "markdown_utf16_units: " +
     @orgmode.render_markdown(doc).length().to_string() +
     "\n",
   )
   out.write_string(
-    "html_bytes: " + @orgmode.render_html(doc).length().to_string() + "\n",
+    "html_utf16_units: " + @orgmode.render_html(doc).length().to_string() + "\n",
   )
   out.to_string()
 }
@@ -293,7 +293,11 @@ pub fn run_cli(args : Array[String]) -> (Int32, String) {
         match parse_query_spec(args[1]) {
           Some(pred) => {
             let a = @orgmode.analyze(args[2])
-            let report = @query.query_headings(a, pred)
+            let report = @query.query_headings(
+              a,
+              pred,
+              include_archived=args[1] == "archived",
+            )
             (0, @query.query_report_to_json(report).stringify())
           }
           None => (2, "error: unknown or invalid query spec: " + args[1])
