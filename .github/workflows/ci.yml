@@ -19,7 +19,7 @@ jobs:
           echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
 
       - name: Verify toolchain version
-        run: moon version
+        run: moon version --all
 
       - name: Enforce zero chars_of rule
         run: "! grep -rn 'chars_of' --include='*.mbt' ."
@@ -31,6 +31,13 @@ jobs:
         run: |
           for target in wasm wasm-gc js native; do
             moon check --target "$target" --deny-warn
+          done
+
+      - name: Build with --deny-warn (wasm, wasm-gc, js, native)
+        run: |
+          for target in wasm wasm-gc js native; do
+            moon build --target "$target" --deny-warn
+            moon build --target "$target" --release --deny-warn
           done
 
       - name: Test with --deny-warn (wasm, wasm-gc, js, native)
@@ -50,6 +57,7 @@ jobs:
 
       - name: Verify package archive cleanliness
         run: |
+          set -o pipefail
           moon package --list 2>&1 | tee /tmp/pkg_list.txt
           grep -v '^Package to ' /tmp/pkg_list.txt > /tmp/pkg_entries.txt
           ! grep -E '\.(mjs|wasm|exe|pyc|zip)$|pandoc_ground_truth' /tmp/pkg_entries.txt

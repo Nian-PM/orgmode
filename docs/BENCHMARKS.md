@@ -62,9 +62,13 @@ Every row compares the **exact same byte-for-byte input file**. Pandoc columns s
 
 ## 5. Reproduction
 
+- **In-repo benchmarks (Section 2)**: directly reproducible from a fresh clone of this repository:
+
 ```bash
 export PATH="$HOME/.moon/bin:$PATH"
 moon bench verify_suite --target native --release
 moon bench verify_suite --target js --release
 moon bench verify_suite --target wasm --release
 ```
+
+- **External baseline comparisons (Section 3)**: `v0.1.1` (`1b5d79d`), the archived `Array[Char]` prototype, and `pandoc 3.11` (`-f org -t json` / `-t gfm`) were measured externally on identical byte fixtures outside the published package archive.
