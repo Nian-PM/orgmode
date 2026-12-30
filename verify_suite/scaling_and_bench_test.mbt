@@ -8,8 +8,17 @@ fn measure_us(iters : Int32, f : () -> Unit) -> Double {
 }
 
 ///|
+fn median_double(xs : Array[Double]) -> Double {
+  let a = xs.copy()
+  a.sort()
+  a[a.length() / 2]
+}
+
+///|
 /// Measures N/2N/4N scaling with zero noise-floor masking: automatically scales
-/// iteration count until `t(N) >= 1,000 us` (1 ms) and enforces `t(4N)/t(N) <= max_ratio`.
+/// iteration count until `t(N) >= 1,000 us` (1 ms), runs 5 interleaved rounds,
+/// and enforces `median(t(4N)/t(N)) <= max_ratio` to filter single-sample VM/GC
+/// pauses without relaxing the asymptotic bound.
 fn assert_scaling(
   label : String,
   max_ratio : Double,
@@ -26,12 +35,26 @@ fn assert_scaling(
     iters = iters * 4
     t1 = measure_us(iters, f1)
   }
-  let t2 = measure_us(iters, f2)
-  let t4 = measure_us(iters, f4)
-  let ratio = t4 / t1
+  let t1s : Array[Double] = []
+  let t2s : Array[Double] = []
+  let t4s : Array[Double] = []
+  let ratios : Array[Double] = []
+  for _r = 0; _r < 5; _r = _r + 1 {
+    let m1 = measure_us(iters, f1)
+    let m2 = measure_us(iters, f2)
+    let m4 = measure_us(iters, f4)
+    t1s.push(m1)
+    t2s.push(m2)
+    t4s.push(m4)
+    ratios.push(m4 / m1)
+  }
+  let ratio = median_double(ratios)
   if ratio > max_ratio {
+    let med1 = median_double(t1s)
+    let med2 = median_double(t2s)
+    let med4 = median_double(t4s)
     fail(
-      "Non-linear scaling for \{label}: iters=\{iters} t(N)=\{t1}us t(2N)=\{t2}us t(4N)=\{t4}us ratio=\{ratio} limit=\{max_ratio}",
+      "Non-linear scaling for \{label}: iters=\{iters} med_t(N)=\{med1}us med_t(2N)=\{med2}us med_t(4N)=\{med4}us med_ratio=\{ratio} limit=\{max_ratio}",
     )
   }
 }
